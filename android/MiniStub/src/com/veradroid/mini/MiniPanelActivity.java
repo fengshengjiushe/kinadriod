@@ -24,7 +24,7 @@ import java.util.Map;
 
 public class MiniPanelActivity extends Activity {
     private static final long USER_EDIT_GUARD_MS = 1500L;
-    private static final String DEFAULT_BUILD = "0.2.2";
+    private static final String DEFAULT_BUILD = "0.2.3";
     private static final int[] FLASH_PRESETS = {0, 5, 10, 15, 20};
     private static final int[] ROTATE_PRESETS = {0, 90, 180, 270};
 
@@ -200,7 +200,7 @@ public class MiniPanelActivity extends Activity {
                 Toast.makeText(MiniPanelActivity.this, msg, Toast.LENGTH_LONG).show();
                 return;
             }
-            if (updatePollAttempts >= 45) {
+            if (updatePollAttempts >= 150) {
                 updateChecking = false;
                 if (btnCheckUpdate != null) {
                     btnCheckUpdate.setEnabled(true);
@@ -482,7 +482,7 @@ public class MiniPanelActivity extends Activity {
         txtTurboStatus = new TextView(this);
         txtTurboStatus.setTextColor(Color.BLACK);
         txtTurboStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        txtTurboStatus.setSingleLine(true);
+        txtTurboStatus.setMaxLines(2);
         LinearLayout.LayoutParams turboLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         turboLp.topMargin = dp(4);
@@ -963,7 +963,7 @@ public class MiniPanelActivity extends Activity {
         styleButton(btnFastMode, smoothMode == 4 || smoothMode == 1);
         txtContrast.setText(String.format(Locale.US, "对比度 %.1f", contrast));
         if (btnInvert != null) {
-            btnInvert.setText(invertOn ? "反色夜间：开" : "反色夜间：关");
+            btnInvert.setText(invertOn ? "反色：开" : "反色：关");
             styleButton(btnInvert, invertOn);
         }
         if (btnAutoFlash != null) {
@@ -977,11 +977,11 @@ public class MiniPanelActivity extends Activity {
         btnWifi.setText(wifiOn ? "Wi-Fi：开" : "Wi-Fi：关");
         styleButton(btnWifi, wifiOn);
         if (btnDirectBoot != null) {
-            btnDirectBoot.setText(directBoot ? "开机直进：开" : "开机直进：关");
+            btnDirectBoot.setText(directBoot ? "直进：开" : "直进：关");
             styleButton(btnDirectBoot, directBoot);
         }
         if (btnAutoRotate != null) {
-            btnAutoRotate.setText(autoRotate ? "重力翻转：开" : "重力翻转：关");
+            btnAutoRotate.setText(autoRotate ? "重力：开" : "重力：关");
             styleButton(btnAutoRotate, autoRotate);
         }
     }
@@ -996,8 +996,8 @@ public class MiniPanelActivity extends Activity {
     }
 
     private static String formatFlashText(int pages) {
-        if (pages <= 0) return "自动全刷：关闭";
-        return "自动全刷：" + pages + "页";
+        if (pages <= 0) return "全刷：关";
+        return "全刷：" + pages + "页";
     }
 
     private static String formatRotateName(int deg) {
@@ -1039,9 +1039,11 @@ public class MiniPanelActivity extends Activity {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setGravity(Gravity.CENTER);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setPadding(dp(8), dp(9), dp(8), dp(9));
+        tv.setSingleLine(true);
+        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tv.setPadding(dp(4), dp(8), dp(4), dp(8));
         styleButton(tv, active);
         return tv;
     }

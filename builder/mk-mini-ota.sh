@@ -63,9 +63,9 @@ cat > "$OUT_DIR/mini-latest.json" <<EOF
 {
   "version": "$VER",
   "build": "$BUILD",
-  "boot_url": "${BASE_URL%/}/veradroid-mini-boot.tgz",
+  "boot_url": "${BASE_URL%/}/veradroid-mini-boot.tgz?v=${BOOT_SHA:0:8}",
   "boot_sha256": "$BOOT_SHA",
-  "ministub_url": "${BASE_URL%/}/MiniStub.apk",
+  "ministub_url": "${BASE_URL%/}/MiniStub.apk?v=${APK_SHA:0:8}",
   "ministub_sha256": "$APK_SHA",
   "notes": "$NOTES"
 }
