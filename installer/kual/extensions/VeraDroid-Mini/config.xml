@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extension>
+	<information>
+		<name>VeraDroid Mini</name>
+		<version>0.2.1</version>
+		<author>ajie / wenjin.jp</author>
+		<id>VeraDroid-Mini</id>
+	</information>
+	<menus>
+		<menu type="json" dynamic="true">menu.json</menu>
+	</menus>
+</extension>

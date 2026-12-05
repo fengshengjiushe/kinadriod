@@ -1,0 +1,353 @@
+--- a/services/java/com/android/server/SystemServer.java
++++ b/services/java/com/android/server/SystemServer.java
+@@ -553,6 +553,10 @@
+         boolean disableSamplingProfiler = SystemProperties.getBoolean("config.disable_samplingprof",
+                 false);
+         boolean isEmulator = SystemProperties.get("ro.kernel.qemu").equals("1");
++        final boolean isMini = SystemProperties.getBoolean("ro.vd.mini", false);
++        if (isMini) {
++            Slog.i(TAG, "VeraDroid Mini mode (ro.vd.mini=1): skipping non-essential system services");
++        }
+ 
+         try {
+             Slog.i(TAG, "Reading configuration...");
+@@ -575,8 +579,10 @@
+ 
+             mContentResolver = context.getContentResolver();
+ 
+-            Slog.i(TAG, "Camera Service");
+-            mSystemServiceManager.startService(CameraService.class);
++            if (!isMini) {
++                Slog.i(TAG, "Camera Service");
++                mSystemServiceManager.startService(CameraService.class);
++            }
+ 
+             // The AccountManager must come before the ContentService
+             traceBeginAndSlog("StartAccountManagerService");
+@@ -596,10 +602,12 @@
+             ServiceManager.addService("vibrator", vibrator);
+             Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+ 
+-            traceBeginAndSlog("StartConsumerIrService");
+-            consumerIr = new ConsumerIrService(context);
+-            ServiceManager.addService(Context.CONSUMER_IR_SERVICE, consumerIr);
+-            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
++            if (!isMini) {
++                traceBeginAndSlog("StartConsumerIrService");
++                consumerIr = new ConsumerIrService(context);
++                ServiceManager.addService(Context.CONSUMER_IR_SERVICE, consumerIr);
++                Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
++            }
+ 
+             traceBeginAndSlog("StartAlarmManagerService");
+             mSystemServiceManager.startService(AlarmManagerService.class);
+@@ -658,9 +666,11 @@
+             mSystemServiceManager.startService(IpConnectivityMetrics.class);
+             Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+ 
+-            traceBeginAndSlog("PinnerService");
+-            mSystemServiceManager.startService(PinnerService.class);
+-            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
++            if (!isMini) {
++                traceBeginAndSlog("PinnerService");
++                mSystemServiceManager.startService(PinnerService.class);
++                Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
++            }
+         } catch (RuntimeException e) {
+             Slog.e("System", "******************************************");
+             Slog.e("System", "************ Failure starting core service", e);
+@@ -853,15 +863,17 @@
+                 }
+                 Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+ 
+-                traceBeginAndSlog("StartNsdService");
+-                try {
+-                    serviceDiscovery = NsdService.create(context);
+-                    ServiceManager.addService(
+-                            Context.NSD_SERVICE, serviceDiscovery);
+-                } catch (Throwable e) {
+-                    reportWtf("starting Service Discovery Service", e);
++                if (!isMini) {
++                    traceBeginAndSlog("StartNsdService");
++                    try {
++                        serviceDiscovery = NsdService.create(context);
++                        ServiceManager.addService(
++                                Context.NSD_SERVICE, serviceDiscovery);
++                    } catch (Throwable e) {
++                        reportWtf("starting Service Discovery Service", e);
++                    }
++                    Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+                 }
+-                Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+             }
+ 
+             if (!disableNonCoreServices) {
+@@ -900,7 +912,7 @@
+ 
+             mSystemServiceManager.startService(DeviceStorageMonitorService.class);
+ 
+-            if (!disableLocation) {
++            if (!disableLocation && !isMini) {
+                 traceBeginAndSlog("StartLocationManagerService");
+                 try {
+                     location = new LocationManagerService(context);
+@@ -920,7 +932,7 @@
+                 Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+             }
+ 
+-            if (!disableNonCoreServices && !disableSearchManager) {
++            if (!disableNonCoreServices && !disableSearchManager && !isMini) {
+                 traceBeginAndSlog("StartSearchManagerService");
+                 try {
+                     mSystemServiceManager.startService(SEARCH_MANAGER_SERVICE_CLASS);
+@@ -932,7 +944,7 @@
+ 
+             mSystemServiceManager.startService(DropBoxManagerService.class);
+ 
+-            if (!disableNonCoreServices && context.getResources().getBoolean(
++            if (!disableNonCoreServices && !isMini && context.getResources().getBoolean(
+                         R.bool.config_enableWallpaperService)) {
+                 traceBeginAndSlog("StartWallpaperManagerService");
+                 mSystemServiceManager.startService(WALLPAPER_SERVICE_CLASS);
+@@ -943,7 +955,7 @@
+             mSystemServiceManager.startService(AudioService.Lifecycle.class);
+             Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+ 
+-            if (!disableNonCoreServices) {
++            if (!disableNonCoreServices && !isMini) {
+                 mSystemServiceManager.startService(DockObserver.class);
+ 
+                 if (context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WATCH)) {
+@@ -951,32 +963,34 @@
+                 }
+             }
+ 
+-            traceBeginAndSlog("StartWiredAccessoryManager");
+-            try {
+-                // Listen for wired headset changes
+-                inputManager.setWiredAccessoryCallbacks(
+-                        new WiredAccessoryManager(context, inputManager));
+-            } catch (Throwable e) {
+-                reportWtf("starting WiredAccessoryManager", e);
++            if (!isMini) {
++                traceBeginAndSlog("StartWiredAccessoryManager");
++                try {
++                    // Listen for wired headset changes
++                    inputManager.setWiredAccessoryCallbacks(
++                            new WiredAccessoryManager(context, inputManager));
++                } catch (Throwable e) {
++                    reportWtf("starting WiredAccessoryManager", e);
++                }
++                Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+             }
+-            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+ 
+             if (!disableNonCoreServices) {
+-                if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_MIDI)) {
++                if (!isMini && mPackageManager.hasSystemFeature(PackageManager.FEATURE_MIDI)) {
+                     // Start MIDI Manager service
+                     mSystemServiceManager.startService(MIDI_SERVICE_CLASS);
+                 }
+ 
+-                if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST)
++                if (!isMini && (mPackageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST)
+                         || mPackageManager.hasSystemFeature(
+-                                PackageManager.FEATURE_USB_ACCESSORY)) {
++                                PackageManager.FEATURE_USB_ACCESSORY))) {
+                     // Manage USB host and device support
+                     Trace.traceBegin(Trace.TRACE_TAG_SYSTEM_SERVER, "StartUsbService");
+                     mSystemServiceManager.startService(USB_SERVICE_CLASS);
+                     Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+                 }
+ 
+-                if (!disableSerial) {
++                if (!disableSerial && !isMini) {
+                     traceBeginAndSlog("StartSerialService");
+                     try {
+                         // Serial port support
+@@ -1000,10 +1014,12 @@
+                 Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+             }
+ 
+-            mSystemServiceManager.startService(TwilightService.class);
++            if (!isMini) {
++                mSystemServiceManager.startService(TwilightService.class);
+ 
+-            if (NightDisplayController.isAvailable(context)) {
+-                mSystemServiceManager.startService(NightDisplayService.class);
++                if (NightDisplayController.isAvailable(context)) {
++                    mSystemServiceManager.startService(NightDisplayService.class);
++                }
+             }
+ 
+             mSystemServiceManager.startService(JobSchedulerService.class);
+@@ -1011,16 +1027,16 @@
+             mSystemServiceManager.startService(SoundTriggerService.class);
+ 
+             if (!disableNonCoreServices) {
+-                if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_BACKUP)) {
++                if (!isMini && mPackageManager.hasSystemFeature(PackageManager.FEATURE_BACKUP)) {
+                     mSystemServiceManager.startService(BACKUP_MANAGER_SERVICE_CLASS);
+                 }
+ 
+-                if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_APP_WIDGETS)
+-                    || context.getResources().getBoolean(R.bool.config_enableAppWidgetService)) {
++                if (!isMini && (mPackageManager.hasSystemFeature(PackageManager.FEATURE_APP_WIDGETS)
++                    || context.getResources().getBoolean(R.bool.config_enableAppWidgetService))) {
+                     mSystemServiceManager.startService(APPWIDGET_SERVICE_CLASS);
+                 }
+ 
+-                if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_VOICE_RECOGNIZERS)) {
++                if (!isMini && mPackageManager.hasSystemFeature(PackageManager.FEATURE_VOICE_RECOGNIZERS)) {
+                     mSystemServiceManager.startService(VOICE_RECOGNITION_MANAGER_SERVICE_CLASS);
+                 }
+ 
+@@ -1032,15 +1048,17 @@
+                 mSystemServiceManager.startService(ContextHubSystemService.class);
+             }
+ 
+-            traceBeginAndSlog("StartDiskStatsService");
+-            try {
+-                ServiceManager.addService("diskstats", new DiskStatsService(context));
+-            } catch (Throwable e) {
+-                reportWtf("starting DiskStats Service", e);
++            if (!isMini) {
++                traceBeginAndSlog("StartDiskStatsService");
++                try {
++                    ServiceManager.addService("diskstats", new DiskStatsService(context));
++                } catch (Throwable e) {
++                    reportWtf("starting DiskStats Service", e);
++                }
++                Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+             }
+-            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+ 
+-            if (!disableSamplingProfiler) {
++            if (!disableSamplingProfiler && !isMini) {
+                 traceBeginAndSlog("StartSamplingProfilerService");
+                 try {
+                     // need to add this service even if SamplingProfilerIntegration.isEnabled()
+@@ -1066,16 +1084,18 @@
+                 Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+             }
+ 
+-            traceBeginAndSlog("StartCommonTimeManagementService");
+-            try {
+-                commonTimeMgmtService = new CommonTimeManagementService(context);
+-                ServiceManager.addService("commontime_management", commonTimeMgmtService);
+-            } catch (Throwable e) {
+-                reportWtf("starting CommonTimeManagementService service", e);
++            if (!isMini) {
++                traceBeginAndSlog("StartCommonTimeManagementService");
++                try {
++                    commonTimeMgmtService = new CommonTimeManagementService(context);
++                    ServiceManager.addService("commontime_management", commonTimeMgmtService);
++                } catch (Throwable e) {
++                    reportWtf("starting CommonTimeManagementService service", e);
++                }
++                Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+             }
+-            Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+ 
+-            if (!disableNetwork) {
++            if (!disableNetwork && !isMini) {
+                 traceBeginAndSlog("CertBlacklister");
+                 try {
+                     CertBlacklister blacklister = new CertBlacklister(context);
+@@ -1090,7 +1110,7 @@
+                 mSystemServiceManager.startService(EmergencyAffordanceService.class);
+             }
+ 
+-            if (!disableNonCoreServices) {
++            if (!disableNonCoreServices && !isMini) {
+                 // Dreams (interactive idle-time views, a/k/a screen savers, and doze mode)
+                 mSystemServiceManager.startService(DreamManagerService.class);
+             }
+@@ -1111,11 +1131,13 @@
+                         new GraphicsStatsService(context));
+             }
+ 
+-            if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_PRINTING)) {
++            if (!isMini && mPackageManager.hasSystemFeature(PackageManager.FEATURE_PRINTING)) {
+                 mSystemServiceManager.startService(PRINT_MANAGER_SERVICE_CLASS);
+             }
+ 
+-            mSystemServiceManager.startService(RestrictionsManagerService.class);
++            if (!isMini) {
++                mSystemServiceManager.startService(RestrictionsManagerService.class);
++            }
+ 
+             mSystemServiceManager.startService(MediaSessionService.class);
+ 
+@@ -1123,7 +1145,7 @@
+                 mSystemServiceManager.startService(HdmiControlService.class);
+             }
+ 
+-            if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_LIVE_TV)) {
++            if (!isMini && mPackageManager.hasSystemFeature(PackageManager.FEATURE_LIVE_TV)) {
+                 mSystemServiceManager.startService(TvInputManagerService.class);
+             }
+ 
+@@ -1136,20 +1158,22 @@
+             }
+ 
+             if (!disableNonCoreServices) {
+-                traceBeginAndSlog("StartMediaRouterService");
+-                try {
+-                    mediaRouter = new MediaRouterService(context);
+-                    ServiceManager.addService(Context.MEDIA_ROUTER_SERVICE, mediaRouter);
+-                } catch (Throwable e) {
+-                    reportWtf("starting MediaRouterService", e);
++                if (!isMini) {
++                    traceBeginAndSlog("StartMediaRouterService");
++                    try {
++                        mediaRouter = new MediaRouterService(context);
++                        ServiceManager.addService(Context.MEDIA_ROUTER_SERVICE, mediaRouter);
++                    } catch (Throwable e) {
++                        reportWtf("starting MediaRouterService", e);
++                    }
++                    Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+                 }
+-                Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+ 
+                 if (!disableTrustManager) {
+                     mSystemServiceManager.startService(TrustManagerService.class);
+                 }
+ 
+-                if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)) {
++                if (!isMini && mPackageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)) {
+                     mSystemServiceManager.startService(FingerprintService.class);
+                 }
+ 
+@@ -1161,10 +1185,12 @@
+                 }
+                 Trace.traceEnd(Trace.TRACE_TAG_SYSTEM_SERVER);
+             }
+-            // LauncherAppsService uses ShortcutService.
+-            mSystemServiceManager.startService(ShortcutService.Lifecycle.class);
++            if (!isMini) {
++                // LauncherAppsService uses ShortcutService.
++                mSystemServiceManager.startService(ShortcutService.Lifecycle.class);
+ 
+-            mSystemServiceManager.startService(LauncherAppsService.class);
++                mSystemServiceManager.startService(LauncherAppsService.class);
++            }
+         }
+ 
+         if (!disableNonCoreServices && !disableMediaProjection) {
+@@ -1192,10 +1218,12 @@
+         }
+ 
+         // MMS service broker
+-        mmsService = mSystemServiceManager.startService(MmsServiceBroker.class);
++        if (!isMini) {
++            mmsService = mSystemServiceManager.startService(MmsServiceBroker.class);
++        }
+ 
+-        if (Settings.Global.getInt(mContentResolver, Settings.Global.DEVICE_PROVISIONED, 0) == 0 ||
+-                UserManager.isDeviceInDemoMode(mSystemContext)) {
++        if (!isMini && (Settings.Global.getInt(mContentResolver, Settings.Global.DEVICE_PROVISIONED, 0) == 0 ||
++                UserManager.isDeviceInDemoMode(mSystemContext))) {
+             mSystemServiceManager.startService(RetailDemoModeService.class);
+         }
+ 

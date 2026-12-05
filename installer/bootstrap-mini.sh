@@ -1,0 +1,680 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Standalone installer for VeraDroid Mini (100% isolated from full VeraDroid).
+#   Install root:  /mnt/base-us/veradroid-mini
+#   System image:  /mnt/base-us/veradroid-mini-sys.img (1280 MB default)
+#   System mount:  /mnt/base-us/system/veradroid-mini
+#   Runtime shm:   /dev/shm/veradroid-mini
+#   Bookshelf:     /mnt/us/documents/VeraDroid-Mini.sh
+#   Uninstaller:   /mnt/base-us/veradroid-mini/boot/uninstall.sh
+#
+# Supports both offline (veradroid-mini-*.tar.gz in /mnt/us/documents/ or /mnt/us/)
+# and online (https://veradroid.wenjin.jp/bundles/veradroid-mini-<fam>-0.1.0.tar.gz).
+set -eu
+
+PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH
+export PATH
+
+VD=/mnt/base-us/veradroid-mini
+SYS=/mnt/base-us/system/veradroid-mini
+SYSTEM_IMG=/mnt/base-us/veradroid-mini-sys.img
+W=/dev/shm/veradroid-mini
+MINI_VER=${MINI_VER:-0.1.0}
+MINI_BUILD=${MINI_BUILD:-0.2.1}
+MINI_IMG_MB=${MINI_IMG_MB:-1280}
+MINI_BASE_URL=${MINI_BASE_URL:-https://veradroid.wenjin.jp/bundles}
+MINI_MANIFEST_URL=${MINI_MANIFEST_URL:-https://veradroid.wenjin.jp/static/bootstrap-mini.json}
+SCRIPT_DIR=${MINI_SCRIPT_DIR:-$(cd "$(dirname "$0")" 2>/dev/null && pwd || echo /mnt/us/documents)}
+
+mkdir -p "$VD/logs" "$VD/state" "$VD/tmp" 2>/dev/null || true
+LOG="$VD/logs/install.log"
+exec >>"$LOG" 2>&1
+echo "=== $(date) VeraDroid Mini bootstrap ($MINI_VER) ==="
+
+# Prevent Kindle screensaver from sleeping and hiding install progress (3-6 min)
+STAGE=
+mini_restore_screensaver() {
+    lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null || true
+}
+mini_cleanup() {
+    [ -n "$STAGE" ] && rm -rf "$STAGE" 2>/dev/null || true
+    if command -v mini_umount_sys >/dev/null 2>&1; then
+        mini_umount_sys 2>/dev/null || true
+    fi
+    mini_restore_screensaver
+}
+lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null || true
+trap mini_cleanup EXIT
+
+# --- Screen helper (fbink preferred, eips ASCII fallback) ---
+FBINK_BIN=
+for _c in "$VD/bin/fbink" "$(command -v fbink 2>/dev/null || true)" /var/local/kmc/bin/fbink /mnt/us/libkh/bin/fbink /mnt/us/koreader/fbink; do
+    [ -n "$_c" ] && [ -x "$_c" ] && "$_c" -e >/dev/null 2>&1 && { FBINK_BIN=$_c; break; }
+done
+FONT_BIN=
+for _f in /usr/java/lib/fonts/STHeitiMedium.ttf /usr/java/lib/fonts/STSongMedium.ttf /usr/java/lib/fonts/MYingHeiSMedium.ttf; do
+    [ -f "$_f" ] && { FONT_BIN=$_f; break; }
+done
+
+say() {
+    _msg=$1
+    _en=${2:-$1}
+    _px=${3:-26}
+    echo "[install] $_msg"
+    if [ -n "$FBINK_BIN" ] && [ -x "$FBINK_BIN" ] && [ -n "$FONT_BIN" ]; then
+        "$FBINK_BIN" -q -c -t regular="$FONT_BIN",px="$_px",top=40,left=30,right=30 "$_msg" >/dev/null 2>&1 && return 0
+    fi
+    if command -v eips >/dev/null 2>&1; then
+        eips -c >/dev/null 2>&1 || true
+        eips 1 4 "$_en" >/dev/null 2>&1 || true
+    fi
+}
+
+die() {
+    say "VeraDroid Mini 安装失败：$1" "VeraDroid Mini install failed: ${2:-$1}"
+    sleep 8
+    exit 1
+}
+
+# --- 1. Detect kernel family ---
+KREL=$(uname -r)
+if [ -n "${MINI_FAMILY:-}" ]; then
+    FAM=$MINI_FAMILY
+else
+    case "$KREL" in
+        3.*|4.1.*) FAM=legacy ;;
+        4.9.*)     FAM=k49 ;;
+        5.*)       FAM=pw6 ;;
+        *)         FAM=k49 ;;
+    esac
+fi
+echo "[install] kernel=$KREL family=$FAM"
+say "正在准备安装 VeraDroid Mini ($FAM)..." "Preparing VeraDroid Mini ($FAM)..."
+
+# --- 2. Locate offline bundle or download online ---
+BUNDLE=${MINI_BUNDLE:-}
+DOWNLOADED=0
+if [ -z "$BUNDLE" ]; then
+    for _dir in "$SCRIPT_DIR" /mnt/us/documents /mnt/base-us/documents /mnt/us /mnt/base-us "$VD/update"; do
+        [ -d "$_dir" ] || continue
+        for _cand in "$_dir"/veradroid-mini-"$FAM"-*.tar.gz; do
+            [ -f "$_cand" ] && BUNDLE=$_cand
+        done
+        [ -n "$BUNDLE" ] && break
+    done
+fi
+if [ -z "$BUNDLE" ]; then
+    for _dir in "$SCRIPT_DIR" /mnt/us/documents /mnt/base-us/documents /mnt/us /mnt/base-us "$VD/update"; do
+        [ -d "$_dir" ] || continue
+        for _cand in "$_dir"/veradroid-mini-*.tar.gz; do
+            [ -f "$_cand" ] && BUNDLE=$_cand
+        done
+        [ -n "$BUNDLE" ] && break
+    done
+fi
+
+if [ -n "$BUNDLE" ] && [ -f "$BUNDLE" ]; then
+    echo "[install] using offline bundle: $BUNDLE"
+    say "使用本地离线包安装 VeraDroid Mini..." "Using offline bundle for VeraDroid Mini..."
+else
+    URL="${MINI_BASE_URL%/}/veradroid-mini-${FAM}-${MINI_VER}.tar.gz"
+    BUNDLE="$VD/tmp/veradroid-mini-${FAM}-${MINI_VER}.tar.gz"
+    say "正在下载 VeraDroid Mini ($FAM)..." "Downloading VeraDroid Mini ($FAM)..."
+    echo "[install] downloading $URL -> $BUNDLE"
+    # Run curl with resume (-C -) + live MB progress + low-speed timeout + automatic -k TLS fallback for old Kindle certs
+    _dl_ok=0; _dl_rc=0
+    for _tls in "" "-k"; do
+        (
+            _el=0
+            while :; do
+                sleep 4
+                _el=$((_el + 4))
+                _sz=0
+                [ -f "$BUNDLE.part" ] && _sz=$(wc -c < "$BUNDLE.part" 2>/dev/null || echo 0)
+                _mb=$(( _sz / 1048576 ))
+                say "正在下载 VeraDroid Mini ($FAM)... 已下载 ${_mb} MB (${_el}s，若持续 0 MB 将在 25 秒后自动超时，建议改用离线包)" \
+                    "Downloading VeraDroid Mini ($FAM)... ${_mb} MB (${_el}s)"
+            done
+        ) >/dev/null 2>&1 &
+        _prog_pid=$!
+        if curl -fSL $_tls -C - --speed-time 25 --speed-limit 2048 --retry 2 --retry-delay 2 --connect-timeout 20 --max-time 300 "$URL" -o "$BUNDLE.part"; then
+            _dl_ok=1; _dl_rc=0
+        else
+            _dl_rc=$?
+        fi
+        kill "$_prog_pid" 2>/dev/null || true
+        wait "$_prog_pid" 2>/dev/null || true
+        [ "$_dl_ok" = 1 ] && break
+        echo "[install] curl failed (rc=$_dl_rc, tls='${_tls:-strict}')"
+        # Retry with -k only on TLS/cert/clock errors (35, 60, 77); abort otherwise
+        case "$_dl_rc" in 35|60|77) [ -z "$_tls" ] && continue ;; esac
+        break
+    done
+    if [ "$_dl_ok" != 1 ]; then
+        if [ "$_dl_rc" = 28 ]; then
+            die "下载超时（当前网络连海外服务器过慢），建议直接下载官网离线包放到 Kindle 根目录后重试！" \
+                "Download timed out (slow network). Please place the offline bundle in Kindle root and retry."
+        fi
+        die "下载失败 (错误码 $_dl_rc)，请检查 Wi-Fi 或使用离线包" "Download failed (curl rc=$_dl_rc)"
+    fi
+    mv -f "$BUNDLE.part" "$BUNDLE"
+    DOWNLOADED=1
+fi
+
+# Verify optional sha256 sidecar and gzip integrity
+if [ -f "$BUNDLE.sha256" ] && command -v sha256sum >/dev/null 2>&1; then
+    _exp=$(awk '{print $1; exit}' "$BUNDLE.sha256" 2>/dev/null || true)
+    _got=$(sha256sum "$BUNDLE" | awk '{print $1}')
+    [ -z "$_exp" ] || [ "$_exp" = "$_got" ] || die "安装包校验失败 (SHA256 不匹配)" "Bundle SHA256 mismatch"
+fi
+gzip -t "$BUNDLE" >/dev/null 2>&1 || die "安装包损坏 (gzip 校验失败)" "Corrupt bundle (gzip check failed)"
+
+# --- 2b. Pre-install kernel compatibility guard (4.1.15-lab126 needs exact uname-v binder.ko) ---
+case "$KREL" in
+    4.1.*)
+        if [ ! -e /dev/vndbinder ] \
+            && ! grep -qw vndbinder /proc/misc 2>/dev/null \
+            && ! grep -qw binder /proc/filesystems 2>/dev/null; then
+            _kv=$(uname -v)
+            _pv=$(cat /etc/prettyversion.txt 2>/dev/null | tr '\r\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//' || true)
+            echo "[install] checking 4.1 kmod compatibility: uname-r=$KREL uname-v=$_kv pretty=${_pv:-unknown}"
+            _kmod_list=$(tar -tzf "$BUNDLE" 2>/dev/null || true)
+            _uv_entries=$(printf '%s\n' "$_kmod_list" | grep "kmod/${KREL}/.*/uname-v\$" || true)
+            _kmod_ok=0
+            if [ -n "$_uv_entries" ]; then
+                _kchk="$VD/tmp/kchk.$$"
+                rm -rf "$_kchk"
+                mkdir -p "$_kchk"
+                if tar -xzf "$BUNDLE" -C "$_kchk" $_uv_entries 2>/dev/null; then
+                    for _uv_ent in $_uv_entries; do
+                        _uv_file="$_kchk/$_uv_ent"
+                        _ko_ent="${_uv_ent%uname-v}binder.ko"
+                        [ -f "$_uv_file" ] || continue
+                        case "
+$_kmod_list
+" in
+                            *"
+$_ko_ent
+"*) ;;
+                            *) continue ;;
+                        esac
+                        while IFS= read -r _line || [ -n "$_line" ]; do
+                            if [ "$_line" = "$_kv" ]; then
+                                _kmod_ok=1
+                                echo "[install] matched binder.ko set: ${_uv_ent%/uname-v}"
+                                break
+                            fi
+                        done < "$_uv_file"
+                        [ "$_kmod_ok" = 1 ] && break
+                    done
+                fi
+                rm -rf "$_kchk"
+            fi
+            if [ "$_kmod_ok" != 1 ]; then
+                echo "[install] ABORT: no matching binder.ko for $KREL | $_kv | ${_pv:-unknown}"
+                [ "$DOWNLOADED" = 1 ] && rm -f "$BUNDLE"
+                say "当前固件内核暂未适配 binder 模块，已安全退出，未改动任何文件" \
+                    "Unsupported kernel build (no matching binder.ko). Exited safely without changes."
+                sleep 5
+                exit 1
+            fi
+        fi
+        ;;
+esac
+
+# --- 3. Stop any running VeraDroid Mini instance ---
+if [ -f "$VD/boot/stop.sh" ]; then
+    echo "[install] stopping existing VeraDroid Mini"
+    VD="$VD" sh "$VD/boot/stop.sh" >/dev/null 2>&1 || true
+fi
+swapoff "$SYS/vdswap.img" 2>/dev/null || true
+
+# --- 4. Loop mount helpers (3.0 ext3 user_xattr vs 4.1+/4.9+/5.x ext4) ---
+LOOPOPT_TURBO=rw,noatime,nodiratime,barrier=0,commit=60
+LOOPOPT=rw,noatime,nodiratime
+LOOPOPT_BASE=rw,noatime
+case "$KREL" in
+    3.*)
+        FS_TYPE=ext3
+        LOOPOPT_TURBO=rw,noatime,nodiratime,barrier=0,commit=60,user_xattr
+        LOOPOPT=rw,noatime,nodiratime,user_xattr
+        LOOPOPT_BASE=rw,noatime,user_xattr
+        ;;
+    *)
+        FS_TYPE=ext4
+        ;;
+esac
+
+mini_img_loops() {
+    for _b in /sys/block/loop*/loop/backing_file; do
+        case "$(cat "$_b" 2>/dev/null || true)" in
+            *veradroid-mini-sys.img)
+                _d=${_b%/loop/backing_file}
+                echo "${_d##*/}"
+                ;;
+        esac
+    done
+}
+
+mini_loop_dev() {
+    _n=${1#loop}
+    [ -b "/dev/loop$_n" ] && echo "/dev/loop$_n" || echo "/dev/loop/$_n"
+}
+
+mini_umount_sys() {
+    if grep -q " $SYS " /proc/mounts 2>/dev/null; then
+        umount "$SYS" 2>/dev/null || umount -l "$SYS" 2>/dev/null || true
+    fi
+    for _l in $(mini_img_loops); do
+        losetup -d "$(mini_loop_dev "$_l")" 2>/dev/null || true
+    done
+}
+
+mini_mount_sys() {
+    mkdir -p "$SYS" 2>/dev/null || true
+    grep -q " $SYS " /proc/mounts 2>/dev/null && return 0
+    if mount -t "$FS_TYPE" -o "loop,$LOOPOPT_TURBO" "$SYSTEM_IMG" "$SYS" 2>/dev/null; then
+        echo "[install] mounted $SYS ($FS_TYPE turbo: $LOOPOPT_TURBO)"
+        return 0
+    elif mount -t "$FS_TYPE" -o "loop,$LOOPOPT" "$SYSTEM_IMG" "$SYS" 2>/dev/null; then
+        echo "[install] mounted $SYS ($FS_TYPE noatime: $LOOPOPT)"
+        return 0
+    elif mount -t "$FS_TYPE" -o "loop,$LOOPOPT_BASE" "$SYSTEM_IMG" "$SYS" 2>/dev/null; then
+        echo "[install] mounted $SYS ($FS_TYPE base: $LOOPOPT_BASE)"
+        return 0
+    elif mount -t "$FS_TYPE" -o loop "$SYSTEM_IMG" "$SYS" 2>/dev/null; then
+        echo "[install] mounted $SYS ($FS_TYPE plain)"
+        return 0
+    fi
+    for _dev in /dev/loop/[0-9]* /dev/loop[0-9]*; do
+        [ -b "$_dev" ] || continue
+        losetup "$_dev" >/dev/null 2>&1 && continue
+        losetup "$_dev" "$SYSTEM_IMG" 2>/dev/null || continue
+        if mount -t "$FS_TYPE" -o "$LOOPOPT_TURBO" "$_dev" "$SYS" 2>/dev/null; then
+            echo "[install] mounted $SYS ($FS_TYPE turbo: $LOOPOPT_TURBO on $_dev)"
+            return 0
+        elif mount -t "$FS_TYPE" -o "$LOOPOPT" "$_dev" "$SYS" 2>/dev/null; then
+            echo "[install] mounted $SYS ($FS_TYPE noatime: $LOOPOPT on $_dev)"
+            return 0
+        elif mount -t "$FS_TYPE" -o "$LOOPOPT_BASE" "$_dev" "$SYS" 2>/dev/null; then
+            echo "[install] mounted $SYS ($FS_TYPE base: $LOOPOPT_BASE on $_dev)"
+            return 0
+        elif mount -t "$FS_TYPE" "$_dev" "$SYS" 2>/dev/null; then
+            echo "[install] mounted $SYS ($FS_TYPE plain on $_dev)"
+            return 0
+        fi
+        losetup -d "$_dev" 2>/dev/null || true
+    done
+    return 1
+}
+
+# --- 5. Detect in-place update vs fresh install (create 1280 MB image only if missing) ---
+UPDATE_MODE=0
+if [ -f "$SYSTEM_IMG" ]; then
+    UPDATE_MODE=1
+    echo "[install] existing $SYSTEM_IMG detected -> update mode (preserving $SYSTEM_IMG and $SYS/data)"
+    say "检测到已有安装，正在无损更新 VeraDroid Mini（保留微信读书与书库数据）..." \
+        "Updating VeraDroid Mini in-place (preserving WeRead & user data)..."
+else
+    _free_kb=$(df -k /mnt/base-us | awk 'NR==2{print $4}')
+    _need_mb=$((MINI_IMG_MB + 426))
+    [ "$_need_mb" -lt 1450 ] && _need_mb=1450
+    _need_kb=$((_need_mb * 1024))
+    if [ "${_free_kb:-0}" -lt "$_need_kb" ]; then
+        die "Kindle 存储空间不足（需要 ${_need_mb} MB，剩余 $(( ${_free_kb:-0} / 1024 )) MB）" \
+            "Not enough free space (need ${_need_mb} MB)"
+    fi
+    say "正在创建系统镜像 0%（约需 3–5 分钟，请勿断电）" \
+        "Creating ${MINI_IMG_MB} MB system image 0% (3-5 min, do not power off)..."
+    rm -f "$SYSTEM_IMG.tmp"
+    # Write in 8 MB chunks under nice -n 19 + sync/yield so 512 MB Kindles (PW3/PW4) never starve cvm/pmond
+    _nice=""
+    command -v nice >/dev/null 2>&1 && _nice="nice -n 19"
+    _cur=0
+    _last_pct=0
+    while [ "$_cur" -lt "$MINI_IMG_MB" ]; do
+        _n=$((MINI_IMG_MB - _cur))
+        [ "$_n" -le 8 ] || _n=8
+        $_nice dd if=/dev/zero of="$SYSTEM_IMG.tmp" bs=1048576 seek="$_cur" count="$_n" conv=notrunc 2>/dev/null \
+            || die "创建系统镜像失败" "Failed to allocate system image"
+        sync 2>/dev/null || true
+        _cur=$((_cur + _n))
+        _pct=$((_cur * 100 / MINI_IMG_MB))
+        _bucket=$((_pct / 10 * 10))
+        if [ "$_bucket" -gt "$_last_pct" ]; then
+            _last_pct=$_bucket
+            say "正在创建系统镜像 ${_bucket}%（约需 3–5 分钟，请勿断电）" \
+                "Creating system image ${_bucket}% (3-5 min, do not power off)..."
+        fi
+        if [ $((_cur % 64)) -eq 0 ]; then
+            sleep 1
+        else
+            usleep 100000 2>/dev/null || true
+        fi
+    done
+    say "正在格式化系统镜像 ($FS_TYPE)..." "Formatting system image ($FS_TYPE)..."
+    if [ "$FS_TYPE" = ext3 ]; then
+        $_nice mkfs.ext3 -F "$SYSTEM_IMG.tmp" >/dev/null 2>&1 \
+            || die "格式化 ext3 失败" "mkfs.ext3 failed"
+    else
+        $_nice mkfs.ext4 -F -O ^metadata_csum "$SYSTEM_IMG.tmp" >/dev/null 2>&1 \
+            || $_nice mkfs.ext4 -F "$SYSTEM_IMG.tmp" >/dev/null 2>&1 \
+            || die "格式化 ext4 失败" "mkfs.ext4 failed"
+    fi
+    sync 2>/dev/null || true
+    mv -f "$SYSTEM_IMG.tmp" "$SYSTEM_IMG"
+fi
+
+mini_umount_sys
+mini_mount_sys || die "无法挂载系统镜像 $SYSTEM_IMG" "Failed to mount $SYSTEM_IMG"
+
+# --- 6. Extract host files into /mnt/base-us/veradroid-mini/ ---
+say "正在安装 VeraDroid Mini 宿主组件..." "Installing VeraDroid Mini host files..."
+_nice=""
+command -v nice >/dev/null 2>&1 && _nice="nice -n 19"
+STAGE="$VD/tmp/extract.$$"
+rm -rf "$STAGE"
+mkdir -p "$STAGE"
+
+# Detect top-level prefix inside bundle (veradroid-mini/ or ./)
+TOP=$(tar -tzf "$BUNDLE" | head -n 1 | cut -d/ -f1)
+[ "$TOP" = "." ] && TOP=$(tar -tzf "$BUNDLE" | sed -n '2p' | cut -d/ -f2)
+
+# Preserve user-edited mini-config.conf across upgrades
+SAVED_CONF=
+if [ -f "$VD/boot/mini-config.conf" ]; then
+    SAVED_CONF="$VD/tmp/mini-config.conf.saved"
+    cp "$VD/boot/mini-config.conf" "$SAVED_CONF"
+fi
+
+# Extract everything except the large rootfs tarball (streamed separately into $SYS)
+$_nice tar -xzf "$BUNDLE" -C "$STAGE" --exclude='*veradroid-mini-rootfs.tar.gz' \
+    || die "解压宿主组件失败" "Failed to extract host files"
+
+SRC="$STAGE"
+[ -d "$STAGE/veradroid-mini" ] && SRC="$STAGE/veradroid-mini"
+
+for _d in boot bin models entries kmod user0 apks kual; do
+    if [ -d "$SRC/$_d" ]; then
+        rm -rf "$VD/$_d"
+        cp -r "$SRC/$_d" "$VD/$_d"
+    fi
+done
+for _f in version build manifest.json kmod.id kmod.sets user0.xml libandroid_runtime.so LICENSE NOTICE; do
+    [ -f "$SRC/$_f" ] && cp -f "$SRC/$_f" "$VD/$_f"
+done
+if [ ! -s "$SRC/build" ]; then
+    printf '%s\n' "$MINI_BUILD" > "$VD/build"
+fi
+chmod 644 "$VD/build" 2>/dev/null || true
+
+# Free staging directory immediately so /mnt/base-us stays clean on 4 GB Kindles
+rm -rf "$STAGE"
+
+chmod 755 "$VD/bin/"* "$VD/boot/"*.sh "$VD/entries/"*.sh 2>/dev/null || true
+chmod 644 "$VD/boot/lib/"*.sh 2>/dev/null || true
+[ -f "$VD/boot/lib/auto-update.sh" ] && chmod 755 "$VD/boot/lib/auto-update.sh" 2>/dev/null || true
+
+# Update FBINK_BIN now that $VD/bin/fbink is installed
+[ -x "$VD/bin/fbink" ] && "$VD/bin/fbink" -e >/dev/null 2>&1 && FBINK_BIN="$VD/bin/fbink"
+
+# Restore user mini-config.conf or write clean defaults
+if [ -n "$SAVED_CONF" ] && [ -f "$SAVED_CONF" ]; then
+    cp -f "$SAVED_CONF" "$VD/boot/mini-config.conf"
+    rm -f "$SAVED_CONF"
+elif [ ! -f "$VD/boot/mini-config.conf" ]; then
+    cat > "$VD/boot/mini-config.conf" <<'EOF'
+# VeraDroid Mini — Standalone Runtime Configuration
+SINGLE_APP=com.tencent.weread.eink
+PANEL_COMPONENT=com.veradroid.mini/.MiniPanelActivity
+SWAPFILE_MB=auto
+ZRAM_MB=auto
+KINDLE_UI=auto
+RETURN_MODE=freeze
+SINGLE_APP_AUDIO=1
+SINGLE_APP_AUTOWIFI=0
+SLIM=1
+BOOT_BLOCK=1
+HIDE_SU=1
+AUTO_UPDATE=0
+EOF
+fi
+chmod 644 "$VD/boot/mini-config.conf" 2>/dev/null || true
+
+# Create custom screensaver directory with a short Chinese readme
+mkdir -p "$VD/screensaver" 2>/dev/null || true
+if [ ! -f "$VD/screensaver/README.txt" ]; then
+    cat > "$VD/screensaver/README.txt" 2>/dev/null <<'EOF' || true
+VeraDroid Mini 自定义屏保
+把 PNG / JPG / JPEG / BMP 图片放进这个文件夹，休眠时将自动轮换显示。
+不放图片或清空后，自动恢复使用 Kindle 原生屏保。
+EOF
+fi
+if [ -d /mnt/us ] && ! [ /mnt/us/veradroid-mini/screensaver -ef "$VD/screensaver" ] 2>/dev/null; then
+    mkdir -p /mnt/us/veradroid-mini/screensaver 2>/dev/null || true
+    [ -f /mnt/us/veradroid-mini/screensaver/README.txt ] || cp -f "$VD/screensaver/README.txt" /mnt/us/veradroid-mini/screensaver/README.txt 2>/dev/null || true
+fi
+
+# --- 7. Stream rootfs directly into $SYS/rootfs (preserving $SYS/data in update mode) ---
+say "正在解压 Micro-AOSP 系统镜像（约 1-2 分钟）..." "Extracting Micro-AOSP rootfs (1-2 min)..."
+ROOTFS_ENTRY=$(tar -tzf "$BUNDLE" | grep 'veradroid-mini-rootfs\.tar\.gz$' | head -n 1 || true)
+[ -n "$ROOTFS_ENTRY" ] || die "安装包缺少 veradroid-mini-rootfs.tar.gz" "Bundle missing veradroid-mini-rootfs.tar.gz"
+
+# Free transient caches/swapfile if needed so in-place update never hits ENOSPC (never touches $SYS/data user files)
+rm -rf "$SYS/rootfs.old" "$SYS/data/dalvik-cache"/* 2>/dev/null || true
+_sys_free_kb=$(df -k "$SYS" 2>/dev/null | awk 'NR==2{print $4}' || echo 0)
+if [ "${_sys_free_kb:-0}" -lt 358400 ] && [ -f "$SYS/vdswap.img" ]; then
+    echo "[install] freeing transient $SYS/vdswap.img before rootfs update (free=${_sys_free_kb}KB)"
+    rm -f "$SYS/vdswap.img" 2>/dev/null || true
+fi
+
+rm -rf "$SYS/rootfs.new"
+mkdir -p "$SYS/rootfs.new"
+$_nice tar -xOzf "$BUNDLE" "$ROOTFS_ENTRY" | $_nice tar -xzf - -C "$SYS/rootfs.new" \
+    || die "解压 rootfs 失败" "Failed to extract rootfs"
+
+rm -rf "$SYS/rootfs.old"
+[ -d "$SYS/rootfs" ] && mv "$SYS/rootfs" "$SYS/rootfs.old"
+mv "$SYS/rootfs.new" "$SYS/rootfs"
+rm -rf "$SYS/rootfs.old"
+
+# Prepare Android data, installd profile, & cache dirs (preserve existing $SYS/data across upgrades)
+mkdir -p "$SYS/data/media/0" "$SYS/data/local/tmp" \
+    "$SYS/data/misc/profiles/cur/0" "$SYS/data/misc/profiles/ref" \
+    "$SYS/data/data" "$SYS/data/app" "$SYS/data/app-lib" "$SYS/data/dalvik-cache" \
+    "$SYS/cache" "$VD/apps" 2>/dev/null || true
+chmod 777 "$SYS/data/media" "$SYS/data/media/0" 2>/dev/null || true
+chown 1000:1000 "$SYS/data/misc/profiles" "$SYS/data/misc/profiles/cur" \
+    "$SYS/data/misc/profiles/cur/0" "$SYS/data/misc/profiles/ref" 2>/dev/null || true
+chmod 0771 "$SYS/data/misc/profiles" "$SYS/data/misc/profiles/cur" \
+    "$SYS/data/misc/profiles/cur/0" "$SYS/data/misc/profiles/ref" \
+    "$SYS/data/data" "$SYS/data/app" 2>/dev/null || true
+rm -rf "$SYS/data/dalvik-cache"/* 2>/dev/null || true
+[ -f "$VD/version" ] && cp -f "$VD/version" "$SYS/version"
+
+# --- 8. Create user APK drop folder & stage preinstall APKs ---
+if mkdir -p /mnt/us/veradroid-mini-apks 2>/dev/null; then
+    printf '%s\n' "默认联网安装会自动下载官方微信读书墨水屏版，无需手动放 APK。如需自定义其他阅读 App 或降级旧版微信读书（如 1.5.4 / 1.9.7），把 .apk 复制到本文件夹，弹出 Kindle 点击书架上的「VeraDroid Mini」即可自动覆盖安装。" \
+        > /mnt/us/veradroid-mini-apks/如需自定义或降级APK放这里.txt 2>/dev/null || true
+    rm -f /mnt/us/veradroid-mini-apks/把微信读书APK放这里.txt 2>/dev/null || true
+    echo "[install] ensured /mnt/us/veradroid-mini-apks/ with readme"
+fi
+_pre_n=0
+_seen_apks=" "
+for _apkdir in \
+    /mnt/us/veradroid-mini-apks \
+    /mnt/us/documents/veradroid-mini-apks \
+    /mnt/base-us/veradroid-mini-apks \
+    /mnt/base-us/documents/veradroid-mini-apks \
+    "$VD/apks"; do
+    [ -n "$_apkdir" ] && [ -d "$_apkdir" ] || continue
+    for _apk in "$_apkdir"/*.apk; do
+        [ -f "$_apk" ] || continue
+        _base=$(basename "$_apk")
+        case "$_seen_apks" in
+            *" $_base "*) continue ;;
+        esac
+        mkdir -p "$SYS/preinstall"
+        if cp -f "$_apk" "$SYS/preinstall/$_base"; then
+            chmod 644 "$SYS/preinstall/$_base" 2>/dev/null || true
+            _seen_apks="$_seen_apks$_base "
+            _pre_n=$((_pre_n + 1))
+            echo "[install] staged preinstall APK: $_base (from $_apkdir)"
+        fi
+    done
+done
+[ "$_pre_n" -gt 0 ] && echo "[install] staged $_pre_n APK(s) into $SYS/preinstall/"
+
+# --- 8b. Auto-download official WeRead E-Ink APK if no user APK staged ---
+_pre_count=0
+for _existing_apk in "$SYS/preinstall"/*.apk; do
+    [ -f "$_existing_apk" ] && _pre_count=$((_pre_count + 1))
+done
+_weread_installed=0
+for _inst_dir in "$SYS/data/app"/com.tencent.weread.eink-*; do
+    [ -d "$_inst_dir" ] && _weread_installed=1
+done
+[ -d "$SYS/data/data/com.tencent.weread.eink" ] && _weread_installed=1
+
+_json_get() {
+    sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$2" 2>/dev/null | head -n 1
+}
+
+if [ "$_pre_count" -eq 0 ] && [ "$_weread_installed" -eq 0 ]; then
+    _mjson="$VD/tmp/bootstrap-mini.json"
+    rm -f "$_mjson"
+    _fetch_ok=0
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --retry 2 --connect-timeout 10 --max-time 20 "$MINI_MANIFEST_URL" -o "$_mjson" 2>/dev/null && _fetch_ok=1 || true
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q -T 20 -O "$_mjson" "$MINI_MANIFEST_URL" 2>/dev/null && _fetch_ok=1 || true
+    fi
+    _wr_url=""
+    _wr_sha=""
+    if [ "$_fetch_ok" = 1 ] && [ -s "$_mjson" ]; then
+        _wr_url=$(_json_get "weread_url" "$_mjson" || true)
+        _wr_sha=$(_json_get "weread_sha256" "$_mjson" || true)
+    fi
+    rm -f "$_mjson"
+    if [ -n "$_wr_url" ]; then
+        mkdir -p "$SYS/preinstall"
+        _wr_part="$SYS/preinstall/weread.apk.part"
+        _wr_dest="$SYS/preinstall/weread.apk"
+        rm -f "$_wr_part"
+        say "正在自动下载官方微信读书墨水屏版（约 122 MB）..." \
+            "Downloading official WeRead E-Ink APK (~122 MB)..."
+        echo "[install] auto-downloading WeRead APK: $_wr_url -> $_wr_dest"
+        _dl_ok=0
+        if command -v curl >/dev/null 2>&1; then
+            curl -fSL --speed-time 25 --speed-limit 2048 --retry 2 --retry-delay 2 --connect-timeout 20 --max-time 300 "$_wr_url" -o "$_wr_part" && _dl_ok=1 || true
+        elif command -v wget >/dev/null 2>&1; then
+            for _try in 1 2 3; do
+                wget -q -T 60 -O "$_wr_part" "$_wr_url" && { _dl_ok=1; break; } || rm -f "$_wr_part"
+                sleep 2
+            done
+        fi
+        if [ "$_dl_ok" = 1 ] && [ -s "$_wr_part" ]; then
+            _sha_ok=1
+            if [ -n "$_wr_sha" ] && command -v sha256sum >/dev/null 2>&1; then
+                _got_sha=$(sha256sum "$_wr_part" 2>/dev/null | awk '{print $1}' || true)
+                if [ "$_got_sha" != "$_wr_sha" ]; then
+                    echo "[install] WARN: WeRead APK sha256 mismatch (want=$_wr_sha got=$_got_sha); removing partial file"
+                    _sha_ok=0
+                fi
+            fi
+            if [ "$_sha_ok" = 1 ]; then
+                mv -f "$_wr_part" "$_wr_dest"
+                chmod 644 "$_wr_dest" 2>/dev/null || true
+                echo "[install] auto-downloaded WeRead APK -> $_wr_dest"
+            else
+                rm -f "$_wr_part"
+                say "微信读书自动下载校验失败，已跳过（可稍后手动放入 APK）" \
+                    "WeRead APK verify failed, skipped (you can drop APK later)"
+            fi
+        else
+            rm -f "$_wr_part"
+            echo "[install] WARN: WeRead APK download failed; continuing system install"
+            say "微信读书自动下载失败，已跳过（系统安装继续，可稍后放入 APK）" \
+                "WeRead APK download failed, skipped (continuing system install)"
+        fi
+    else
+        echo "[install] skip WeRead auto-download (manifest unreachable or no weread_url)"
+    fi
+elif [ "$_pre_count" -gt 0 ]; then
+    echo "[install] using user-provided APK(s); skipping WeRead auto-download"
+else
+    echo "[install] WeRead already installed in data/app; skipping WeRead auto-download"
+fi
+
+# --- 9. Clean old installer/clutter entries & place ONLY ONE pure-ASCII launcher ---
+# Kindle's sh_integration launcher requires pure ASCII filenames; Chinese title & cover
+# are rendered from "# Name:" (line 2) and "# Icon:" (line 4) inside VeraDroid-Mini.sh.
+for _doc in /mnt/us/documents /mnt/base-us/documents; do
+    [ -d "$_doc" ] || continue
+    for _old in \
+        "VeraDroid Mini 安装.sh" \
+        "VeraDroid Mini 启动.sh" \
+        "VeraDroid-Mini-Install.sh" \
+        "VeraDroid-Mini-Uninstall.sh" \
+        "VeraDroid-Mini.sh" \
+        "bootstrap-mini.sh"; do
+        rm -f "$_doc/$_old" 2>/dev/null || true
+        rm -rf "$_doc/$_old.sdr" "$_doc/${_old%.sh}.sdr" 2>/dev/null || true
+    done
+done
+
+if [ -d /mnt/us/documents ]; then
+    if [ -f "$VD/entries/VeraDroid-Mini.sh" ]; then
+        cp -f "$VD/entries/VeraDroid-Mini.sh" "/mnt/us/documents/VeraDroid-Mini.sh"
+    else
+        cat > "/mnt/us/documents/VeraDroid-Mini.sh" <<'EOF'
+#!/bin/sh
+# Name: VeraDroid Mini
+# Author: ajie / wenjin.jp
+# DontUseFBInk
+export VD=/mnt/base-us/veradroid-mini
+exec sh /mnt/base-us/veradroid-mini/boot/veradroid.sh >/dev/null 2>&1 </dev/null
+EOF
+    fi
+    chmod 755 "/mnt/us/documents/VeraDroid-Mini.sh" 2>/dev/null || true
+fi
+
+if [ -d /mnt/us/extensions ] && [ -d "$VD/kual/VeraDroid-Mini" ]; then
+    rm -rf /mnt/us/extensions/VeraDroid-Mini 2>/dev/null || true
+    cp -r "$VD/kual/VeraDroid-Mini" /mnt/us/extensions/VeraDroid-Mini 2>/dev/null || true
+    chmod 755 /mnt/us/extensions/VeraDroid-Mini/*.sh 2>/dev/null || true
+fi
+
+# --- 10. Clean up temporary files & unmount system image ---
+rm -rf "$STAGE"
+[ "$DOWNLOADED" = 1 ] && rm -f "$BUNDLE"
+sync 2>/dev/null || true
+mini_umount_sys
+
+lipc-set-prop com.lab126.scanner doFullScan 1 >/dev/null 2>&1 || true
+
+if [ "${MINI_NO_AUTOLAUNCH:-0}" = "1" ]; then
+    if [ "$UPDATE_MODE" = 1 ]; then
+        say "无损更新完成！已保留微信读书与书库数据，请在书架点击「VeraDroid Mini」。" \
+            "Update complete (data preserved)! Tap 'VeraDroid Mini' in your library." 32
+    else
+        say "安装完成！请在书架点击「VeraDroid Mini」。" \
+            "Install complete! Tap 'VeraDroid Mini' in your library." 32
+    fi
+    echo "=== $(date) VeraDroid Mini bootstrap completed (update=$UPDATE_MODE MINI_NO_AUTOLAUNCH=1) ==="
+    exit 0
+fi
+
+if [ "$UPDATE_MODE" = 1 ]; then
+    say "无损更新完成！已保留微信读书与书库数据，3 秒后自动进入 VeraDroid Mini..." \
+        "Update complete (data preserved)! Launching VeraDroid Mini in 3s..." 32
+else
+    say "安装完成！3 秒后自动进入 VeraDroid Mini..." \
+        "Install complete! Launching VeraDroid Mini in 3s..." 32
+fi
+echo "=== $(date) VeraDroid Mini bootstrap completed (update=$UPDATE_MODE); auto-launching ==="
+sleep 3
+mini_restore_screensaver
+trap - EXIT
+export VD=/mnt/base-us/veradroid-mini
+exec sh /mnt/base-us/veradroid-mini/boot/veradroid.sh >/dev/null 2>&1 </dev/null

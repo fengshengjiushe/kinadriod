@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.veradroid.mini"
+    android:versionCode="7"
+    android:versionName="0.2.1">
+
+    <uses-sdk
+        android:minSdkVersion="25"
+        android:targetSdkVersion="25" />
+
+    <application
+        android:label="VeraDroid Mini"
+        android:allowBackup="false"
+        android:supportsRtl="false"
+        android:directBootAware="true">
+
+        <activity
+            android:name=".KioskActivity"
+            android:theme="@android:style/Theme.Light.NoTitleBar.Fullscreen"
+            android:launchMode="singleTask"
+            android:clearTaskOnLaunch="true"
+            android:stateNotNeeded="true"
+            android:excludeFromRecents="true"
+            android:directBootAware="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".InstallPromptActivity"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:directBootAware="true"
+            android:exported="false" />
+
+        <activity
+            android:name=".MiniPanelActivity"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:directBootAware="true"
+            android:exported="true" />
+
+    </application>
+</manifest>

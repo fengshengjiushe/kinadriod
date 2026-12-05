@@ -1,0 +1,12 @@
+*.img
+*.tar.gz
+*.zip
+*.apk
+*.ko
+*.o
+*.pyc
+__pycache__/
+host/bin/
+build/
+out/
+.DS_Store

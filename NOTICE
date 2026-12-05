@@ -1,0 +1,49 @@
+VeraDroid Mini
+Copyright (C) 2026 ajie (xyc0677) and the VeraDroid contributors
+
+VeraDroid Mini's own code is licensed under the GNU General Public License,
+version 3 or (at your option) any later version (GPL-3.0-or-later). See LICENSE.
+Files carry an SPDX-License-Identifier line where applicable; third-party files
+and AOSP patches retain the licence of the upstream files they modify or derive
+from (see THIRD_PARTY.md). This public repository contains source code and
+scripts only; prebuilt binaries, APKs, kernel modules, fonts, and Android system
+images are not included.
+
+VeraDroid Mini is an independent open-source project derived from VeraDroid
+(https://github.com/xyc0677/veradroid). It is not affiliated with, endorsed by,
+or sponsored by Amazon.com, Inc. (Kindle), Tencent Holdings Limited (WeRead /
+微信读书), or the Véra jailbreak project and its authors. "Kindle" is a
+trademark of Amazon.com, Inc. or its affiliates. This repository contains no
+Amazon firmware, kernel image, kernel module, or proprietary file extracted from
+Amazon software, nor any third-party Android application (APK).
+
+Upstream and third-party components referenced, linked, or bundled in binary
+releases, with their licences and corresponding source locations:
+
+  VeraDroid (mainline host runtime, EPD display engine, input bridge, AOSP device tree)
+      GPL-3.0-or-later   https://github.com/xyc0677/veradroid
+  FBInk (e-ink framebuffer library & CLI)
+      GPL-3.0-or-later   https://github.com/NiLuJe/FBInk
+  slirp4netns (unmodified static binary for user-mode networking; includes libslirp, BSD-3-Clause)
+      GPL-2.0-or-later   https://github.com/rootless-containers/slirp4netns
+  e2fsprogs (e2fsck, resize2fs; unmodified static build)
+      GPL-2.0-only       https://e2fsprogs.sourceforge.net/
+  Android Open Source Project (AOSP), android-7.1.1_r61 (Micro-AOSP system image & framework)
+      Apache-2.0 and others   https://source.android.com/
+  Linux binder driver (external kernel module for legacy 3.0/4.1 kernels, built on demand)
+      GPL-2.0-only       https://android.googlesource.com/kernel/common
+  glibc / libgcc (statically linked into cross-compiled host binaries)
+      LGPL-2.1-or-later / GPL-3.0-or-later with GCC runtime library exception
+                         https://www.gnu.org/software/libc/
+  LXGW WenKai (霞鹜文楷, optional reading/UI font in release packages)
+      SIL OFL 1.1        https://github.com/lxgw/LxgwWenKai
+  Noto Sans CJK SC & Roboto Bold (rasterised badge/status glyphs in host EPD renderer)
+      SIL OFL 1.1 / Apache-2.0   https://github.com/notofonts/noto-cjk
+                                 https://github.com/googlefonts/roboto-2
+  Mozilla CA certificate bundle (supplemented into Android /system/etc/security/cacerts)
+      MPL-2.0            https://curl.se/docs/caextract.html
+  KUAL (Kindle Unified Application Launcher extension format & integration)
+      MIT / MobileRead Community   https://www.mobileread.com/forums/showthread.php?t=203326
+
+Full component details, licence notes, and source links: see THIRD_PARTY.md.
+No third-party Android application (APK) is distributed in this repository.
