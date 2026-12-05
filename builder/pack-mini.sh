@@ -17,7 +17,7 @@ set -eu
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_DIR=$(cd "$SCRIPT_DIR/.." && pwd)
 VER=${1:-0.1.0}
-MINI_BUILD=${MINI_BUILD:-0.2.1}
+MINI_BUILD=${MINI_BUILD:-0.2.2}
 OUT_DIR="${3:-${OUT_DIR:-./out}}"
 ROOTFS_A7=${ROOTFS_A7:-${2:-$OUT_DIR/veradroid-mini-rootfs-a7.tar.gz}}
 ROOTFS_A9=${ROOTFS_A9:-${4:-$OUT_DIR/veradroid-mini-rootfs-a9.tar.gz}}

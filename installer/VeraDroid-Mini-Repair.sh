@@ -191,7 +191,17 @@ FW=$(cat /etc/prettyversion.txt 2>/dev/null || echo "unknown")
 UNAME=$(uname -a 2>/dev/null || echo "unknown")
 APK_COUNT=$(ls -1 "$APK_DIR"/*.apk 2>/dev/null | wc -l | tr -d ' ')
 AVAIL_SPACE=$(df -h /mnt/base-us 2>/dev/null | awk 'NR==2{print $4}')
-MEM_FREE=$(free -m 2>/dev/null | awk '/Mem:/{print $4"MB / "$2"MB"}')
+MEM_FREE=$(awk '
+    /^MemTotal:/ { tot = $2 }
+    /^MemAvailable:/ { avail = $2; has_avail = 1 }
+    /^MemFree:/ { mf = $2 }
+    /^Buffers:/ { buf = $2 }
+    /^Cached:/ { cac = $2 }
+    END {
+        if (!has_avail) avail = mf + buf + cac
+        printf "%dMB 可用 / %dMB 总计", int(avail/1024), int(tot/1024)
+    }
+' /proc/meminfo 2>/dev/null || free -m 2>/dev/null | awk '/Mem:/{print $4"MB / "$2"MB"}')
 
 {
     echo "============================================================"

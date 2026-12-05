@@ -24,8 +24,9 @@ import java.util.Map;
 
 public class MiniPanelActivity extends Activity {
     private static final long USER_EDIT_GUARD_MS = 1500L;
-    private static final String DEFAULT_BUILD = "0.2.1";
+    private static final String DEFAULT_BUILD = "0.2.2";
     private static final int[] FLASH_PRESETS = {0, 5, 10, 15, 20};
+    private static final int[] ROTATE_PRESETS = {0, 90, 180, 270};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable statusRefreshTask = new Runnable() {
@@ -42,6 +43,7 @@ public class MiniPanelActivity extends Activity {
     private float contrast = 1.3f;   // 1.0..2.5
     private boolean invertOn = false;
     private int flashPages = 8;      // 0=关闭, 5/10/15/20页
+    private int rotateDeg = 0;       // 0=竖屏, 90=横屏, 180=倒置, 270=反横
     private boolean wifiOn = false;
     private boolean directBoot = false;
     private boolean accelHw = false;
@@ -65,6 +67,7 @@ public class MiniPanelActivity extends Activity {
     private long lastContrastSetAt = 0L;
     private long lastInvertSetAt = 0L;
     private long lastFlashSetAt = 0L;
+    private long lastRotateSetAt = 0L;
     private long lastWifiSetAt = 0L;
     private long lastDirectBootSetAt = 0L;
     private boolean updatingSeekBars = false;
@@ -84,6 +87,7 @@ public class MiniPanelActivity extends Activity {
     private TextView txtContrast;
     private TextView btnInvert;
     private TextView btnAutoFlash;
+    private TextView btnRotate;
     private TextView btnWifi;
     private TextView btnDirectBoot;
     private TextView btnAutoRotate;
@@ -362,6 +366,10 @@ public class MiniPanelActivity extends Activity {
         }
         if (now - lastFlashSetAt > USER_EDIT_GUARD_MS) {
             flashPages = Math.max(0, parseInt(s.get("KFB_FLASH"), 8));
+        }
+        if (now - lastRotateSetAt > USER_EDIT_GUARD_MS) {
+            int rd = parseInt(s.get("KFB_ROTATE"), 0);
+            rotateDeg = (rd == 90 || rd == 180 || rd == 270) ? rd : 0;
         }
         accelHw = "1".equals(s.get("ACCEL_HW"));
         autoRotate = !"0".equals(s.get("KFB_AUTO_ROTATE"));
@@ -649,7 +657,7 @@ public class MiniPanelActivity extends Activity {
         });
         card.addView(contrastRow);
 
-        // Row 2b: Night Mode Invert + Auto Full-Refresh Pages
+        // Row 2b: Night Mode Invert + Auto Full-Refresh Pages + Screen Rotation
         LinearLayout displayRow = makeRow(dp(8));
         btnInvert = makeFlexButton("反色夜间：关", displayRow, 0);
         btnInvert.setOnClickListener(new View.OnClickListener() {
@@ -663,6 +671,13 @@ public class MiniPanelActivity extends Activity {
             @Override
             public void onClick(View v) {
                 cycleAutoFlash();
+            }
+        });
+        btnRotate = makeFlexButton("方向：竖屏", displayRow, dp(8));
+        btnRotate.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                cycleRotate();
             }
         });
         card.addView(displayRow);
@@ -831,6 +846,31 @@ public class MiniPanelActivity extends Activity {
         refreshUi();
     }
 
+    private void cycleRotate() {
+        int prev = rotateDeg;
+        int next = ROTATE_PRESETS[0];
+        for (int i = 0; i < ROTATE_PRESETS.length; i++) {
+            if (ROTATE_PRESETS[i] == prev) {
+                next = ROTATE_PRESETS[(i + 1) % ROTATE_PRESETS.length];
+                break;
+            }
+        }
+        rotateDeg = next;
+        lastRotateSetAt = SystemClock.uptimeMillis();
+        KfbBridge.applySetting("KFB_ROTATE", String.valueOf(rotateDeg));
+        refreshUi();
+        boolean axisChanged = ((prev % 180) != (next % 180));
+        String label = formatRotateName(next);
+        String msg = axisChanged
+                ? ("已设为" + label + "，返回 Kindle 重进 Mini 后生效")
+                : ("已切换为" + label + "（即时生效）");
+        if (txtDiagStatus != null) {
+            txtDiagStatus.setText(msg);
+            txtDiagStatus.setVisibility(View.VISIBLE);
+        }
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+    }
+
     private void startDiagUpload() {
         if (diagUploading) return;
         diagUploading = true;
@@ -930,6 +970,10 @@ public class MiniPanelActivity extends Activity {
             btnAutoFlash.setText(formatFlashText(flashPages));
             styleButton(btnAutoFlash, flashPages > 0);
         }
+        if (btnRotate != null) {
+            btnRotate.setText("方向：" + formatRotateName(rotateDeg));
+            styleButton(btnRotate, rotateDeg != 0);
+        }
         btnWifi.setText(wifiOn ? "Wi-Fi：开" : "Wi-Fi：关");
         styleButton(btnWifi, wifiOn);
         if (btnDirectBoot != null) {
@@ -954,6 +998,15 @@ public class MiniPanelActivity extends Activity {
     private static String formatFlashText(int pages) {
         if (pages <= 0) return "自动全刷：关闭";
         return "自动全刷：" + pages + "页";
+    }
+
+    private static String formatRotateName(int deg) {
+        switch (deg) {
+            case 90: return "横屏";
+            case 180: return "倒置";
+            case 270: return "反横";
+            default: return "竖屏";
+        }
     }
 
     private LinearLayout makeRow(int topMargin) {

@@ -17,7 +17,7 @@ trap 'lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null || true' 
 
 VD=/mnt/base-us/veradroid-mini
 DOC=/mnt/us/documents
-MINI_BUILD=${MINI_BUILD:-0.2.1}
+MINI_BUILD=${MINI_BUILD:-0.2.2}
 export MINI_BUILD
 BS_URL=${MINI_BOOTSTRAP_URL:-https://veradroid.wenjin.jp/static/bootstrap-mini.sh}
 

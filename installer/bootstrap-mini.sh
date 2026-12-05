@@ -20,8 +20,8 @@ SYS=/mnt/base-us/system/veradroid-mini
 SYSTEM_IMG=/mnt/base-us/veradroid-mini-sys.img
 W=/dev/shm/veradroid-mini
 MINI_VER=${MINI_VER:-0.1.0}
-MINI_BUILD=${MINI_BUILD:-0.2.1}
-MINI_IMG_MB=${MINI_IMG_MB:-1280}
+MINI_BUILD=${MINI_BUILD:-0.2.2}
+MINI_IMG_MB=${MINI_IMG_MB:-auto}
 MINI_BASE_URL=${MINI_BASE_URL:-https://veradroid.wenjin.jp/bundles}
 MINI_MANIFEST_URL=${MINI_MANIFEST_URL:-https://veradroid.wenjin.jp/static/bootstrap-mini.json}
 SCRIPT_DIR=${MINI_SCRIPT_DIR:-$(cd "$(dirname "$0")" 2>/dev/null && pwd || echo /mnt/us/documents)}
@@ -113,6 +113,35 @@ if [ -z "$BUNDLE" ]; then
     done
 fi
 
+# Helper: compare dotted numeric versions (returns 0 if $1 < $2)
+ver_lt() {
+    _a=$(printf '%s' "${1:-0}" | tr -cd '0-9.')
+    _b=$(printf '%s' "${2:-0}" | tr -cd '0-9.')
+    [ "$_a" = "$_b" ] && return 1
+    _a1=$(printf '%s' "$_a" | cut -d. -f1); _a2=$(printf '%s' "$_a" | cut -d. -f2); _a3=$(printf '%s' "$_a" | cut -d. -f3)
+    _b1=$(printf '%s' "$_b" | cut -d. -f1); _b2=$(printf '%s' "$_b" | cut -d. -f2); _b3=$(printf '%s' "$_b" | cut -d. -f3)
+    _a1=${_a1:-0}; _a2=${_a2:-0}; _a3=${_a3:-0}
+    _b1=${_b1:-0}; _b2=${_b2:-0}; _b3=${_b3:-0}
+    [ "$_a1" -ne "$_b1" ] && { [ "$_a1" -lt "$_b1" ]; return $?; }
+    [ "$_a2" -ne "$_b2" ] && { [ "$_a2" -lt "$_b2" ]; return $?; }
+    [ "$_a3" -lt "$_b3" ]
+}
+
+OFFLINE_FALLBACK=""
+if [ -n "$BUNDLE" ] && [ -f "$BUNDLE" ] && [ "${MINI_FORCE_OFFLINE:-0}" != "1" ]; then
+    _off_build=$(tar -xOzf "$BUNDLE" 'veradroid-mini/build' 2>/dev/null | tr -d '\r\n' || true)
+    [ -z "$_off_build" ] && _off_build=$(tar -xOzf "$BUNDLE" './build' 2>/dev/null | tr -d '\r\n' || true)
+    [ -z "$_off_build" ] && _off_build="0.1.0"
+    _cur_build=$(cat "$VD/build" 2>/dev/null | tr -d '\r\n' || true)
+    if ver_lt "$_off_build" "$MINI_BUILD" || { [ -n "$_cur_build" ] && ver_lt "$_off_build" "$_cur_build"; }; then
+        echo "[install] stale offline bundle detected: $BUNDLE (build=$_off_build < target=$MINI_BUILD cur=${_cur_build:-none}); trying online first"
+        say "检测到本地离线包为旧版 ($_off_build < $MINI_BUILD)，优先在线拉取最新版..." \
+            "Stale offline bundle ($_off_build < $MINI_BUILD); trying online download..."
+        OFFLINE_FALLBACK="$BUNDLE"
+        BUNDLE=""
+    fi
+fi
+
 if [ -n "$BUNDLE" ] && [ -f "$BUNDLE" ]; then
     echo "[install] using offline bundle: $BUNDLE"
     say "使用本地离线包安装 VeraDroid Mini..." "Using offline bundle for VeraDroid Mini..."
@@ -151,14 +180,21 @@ else
         break
     done
     if [ "$_dl_ok" != 1 ]; then
-        if [ "$_dl_rc" = 28 ]; then
+        if [ -n "$OFFLINE_FALLBACK" ] && [ -f "$OFFLINE_FALLBACK" ]; then
+            echo "[install] online download failed (rc=$_dl_rc); falling back to offline bundle: $OFFLINE_FALLBACK"
+            say "在线下载失败，回退使用本地离线包安装..." "Online download failed; using local offline bundle..."
+            rm -f "$BUNDLE.part" 2>/dev/null || true
+            BUNDLE="$OFFLINE_FALLBACK"
+        elif [ "$_dl_rc" = 28 ]; then
             die "下载超时（当前网络连海外服务器过慢），建议直接下载官网离线包放到 Kindle 根目录后重试！" \
                 "Download timed out (slow network). Please place the offline bundle in Kindle root and retry."
+        else
+            die "下载失败 (错误码 $_dl_rc)，请检查 Wi-Fi 或使用离线包" "Download failed (curl rc=$_dl_rc)"
         fi
-        die "下载失败 (错误码 $_dl_rc)，请检查 Wi-Fi 或使用离线包" "Download failed (curl rc=$_dl_rc)"
+    else
+        mv -f "$BUNDLE.part" "$BUNDLE"
+        DOWNLOADED=1
     fi
-    mv -f "$BUNDLE.part" "$BUNDLE"
-    DOWNLOADED=1
 fi
 
 # Verify optional sha256 sidecar and gzip integrity
@@ -308,16 +344,46 @@ mini_mount_sys() {
     return 1
 }
 
-# --- 5. Detect in-place update vs fresh install (create 1280 MB image only if missing) ---
+# --- 5. Detect in-place update vs fresh install (auto-size image so WeRead never hits low-storage) ---
 UPDATE_MODE=0
+_free_kb=$(df -k /mnt/base-us | awk 'NR==2{print $4}')
+_free_mb=$(( ${_free_kb:-0} / 1024 ))
+if [ "$MINI_IMG_MB" = "auto" ]; then
+    if [ "$_free_mb" -ge 3600 ]; then
+        MINI_IMG_MB=1792
+    elif [ "$_free_mb" -ge 2300 ]; then
+        MINI_IMG_MB=1536
+    else
+        MINI_IMG_MB=1280
+    fi
+fi
 if [ -f "$SYSTEM_IMG" ]; then
     UPDATE_MODE=1
     echo "[install] existing $SYSTEM_IMG detected -> update mode (preserving $SYSTEM_IMG and $SYS/data)"
     say "检测到已有安装，正在无损更新 VeraDroid Mini（保留微信读书与书库数据）..." \
         "Updating VeraDroid Mini in-place (preserving WeRead & user data)..."
+    # Safely expand legacy 1280 MB image by +512 MB if /mnt/base-us has >= 1200 MB free
+    _img_bytes=$(wc -c < "$SYSTEM_IMG" 2>/dev/null || echo 0)
+    _img_mb=$(( ${_img_bytes:-0} / 1048576 ))
+    _r2fs=""
+    _e2fs=""
+    for _c in "$VD/bin/resize2fs" "$(command -v resize2fs 2>/dev/null || true)"; do [ -n "$_c" ] && [ -x "$_c" ] && { _r2fs=$_c; break; }; done
+    for _c in "$VD/bin/e2fsck" "$(command -v e2fsck 2>/dev/null || true)"; do [ -n "$_c" ] && [ -x "$_c" ] && { _e2fs=$_c; break; }; done
+    if [ "$_img_mb" -gt 0 ] && [ "$_img_mb" -lt 1500 ] && [ "$_free_mb" -ge 1200 ] && [ -n "$_r2fs" ] && [ -n "$_e2fs" ]; then
+        _add_mb=512
+        echo "[install] growing $SYSTEM_IMG (${_img_mb}MB -> $((_img_mb + _add_mb))MB) to prevent WeRead low-storage warnings"
+        say "正在无损扩容系统盘（+${_add_mb} MB，避免微信读书提示空间不足）..." \
+            "Expanding system image (+${_add_mb} MB)..."
+        mini_umount_sys
+        if dd if=/dev/zero bs=1048576 count="$_add_mb" >> "$SYSTEM_IMG" 2>/dev/null; then
+            sync 2>/dev/null || true
+            "$_e2fs" -fp "$SYSTEM_IMG" >/dev/null 2>&1 || true
+            "$_r2fs" -f "$SYSTEM_IMG" >/dev/null 2>&1 || true
+            echo "[install] system image expanded successfully"
+        fi
+    fi
 else
-    _free_kb=$(df -k /mnt/base-us | awk 'NR==2{print $4}')
-    _need_mb=$((MINI_IMG_MB + 426))
+    _need_mb=$((MINI_IMG_MB + 350))
     [ "$_need_mb" -lt 1450 ] && _need_mb=1450
     _need_kb=$((_need_mb * 1024))
     if [ "${_free_kb:-0}" -lt "$_need_kb" ]; then

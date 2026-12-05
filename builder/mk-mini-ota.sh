@@ -12,9 +12,9 @@ set -eu
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_DIR=$(cd "$SCRIPT_DIR/.." && pwd)
 OUT_DIR=${1:-/tmp/veradroid-mini-ota}
-BUILD=${2:-0.2.1}
+BUILD=${2:-0.2.2}
 VER=${3:-0.1.0}
-NOTES=${4:-"v0.2.1 Turbo+：触摸瞬时 CPU 提频、模态弹窗下拉面板置顶优化"}
+NOTES=${4:-"v0.2.2：下拉面板新增屏幕方向切换、防旧离线包原地 TP、自动扩容防微信读书空间不足、排障显示真实可用内存"}
 BASE_URL=${MINI_STATIC_URL:-https://veradroid.wenjin.jp/static}
 MINISTUB_APK="$REPO_DIR/android/MiniStub/MiniStub.apk"
 
