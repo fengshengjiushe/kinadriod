@@ -20,7 +20,7 @@ SYS=/mnt/base-us/system/veradroid-mini
 SYSTEM_IMG=/mnt/base-us/veradroid-mini-sys.img
 W=/dev/shm/veradroid-mini
 MINI_VER=${MINI_VER:-0.1.0}
-MINI_BUILD=${MINI_BUILD:-0.2.2}
+MINI_BUILD=${MINI_BUILD:-0.2.3}
 MINI_IMG_MB=${MINI_IMG_MB:-auto}
 MINI_BASE_URL=${MINI_BASE_URL:-https://veradroid.wenjin.jp/bundles}
 MINI_MANIFEST_URL=${MINI_MANIFEST_URL:-https://veradroid.wenjin.jp/static/bootstrap-mini.json}
@@ -91,25 +91,30 @@ fi
 echo "[install] kernel=$KREL family=$FAM"
 say "正在准备安装 VeraDroid Mini ($FAM)..." "Preparing VeraDroid Mini ($FAM)..."
 
-# --- 2. Locate offline bundle or download online ---
+# --- 2. Locate offline bundle (pick newest across root & documents) or download online ---
 BUNDLE=${MINI_BUNDLE:-}
 DOWNLOADED=0
 if [ -z "$BUNDLE" ]; then
-    for _dir in "$SCRIPT_DIR" /mnt/us/documents /mnt/base-us/documents /mnt/us /mnt/base-us "$VD/update"; do
+    # Pick the newest matching family bundle across all candidate directories (avoids stale copy in documents/ shadowing fresh copy in root)
+    for _dir in "$SCRIPT_DIR" /mnt/us /mnt/base-us /mnt/us/documents /mnt/base-us/documents "$VD/update"; do
         [ -d "$_dir" ] || continue
         for _cand in "$_dir"/veradroid-mini-"$FAM"-*.tar.gz; do
-            [ -f "$_cand" ] && BUNDLE=$_cand
+            [ -f "$_cand" ] || continue
+            if [ -z "$BUNDLE" ] || [ "$_cand" -nt "$BUNDLE" ]; then
+                BUNDLE=$_cand
+            fi
         done
-        [ -n "$BUNDLE" ] && break
     done
 fi
 if [ -z "$BUNDLE" ]; then
-    for _dir in "$SCRIPT_DIR" /mnt/us/documents /mnt/base-us/documents /mnt/us /mnt/base-us "$VD/update"; do
+    for _dir in "$SCRIPT_DIR" /mnt/us /mnt/base-us /mnt/us/documents /mnt/base-us/documents "$VD/update"; do
         [ -d "$_dir" ] || continue
         for _cand in "$_dir"/veradroid-mini-*.tar.gz; do
-            [ -f "$_cand" ] && BUNDLE=$_cand
+            [ -f "$_cand" ] || continue
+            if [ -z "$BUNDLE" ] || [ "$_cand" -nt "$BUNDLE" ]; then
+                BUNDLE=$_cand
+            fi
         done
-        [ -n "$BUNDLE" ] && break
     done
 fi
 
@@ -127,83 +132,129 @@ ver_lt() {
     [ "$_a3" -lt "$_b3" ]
 }
 
+# Only warn/skip ancient pre-Turbo (< 0.2.0) leftover offline bundles; ALWAYS honor user's 0.2.x offline bundles immediately!
 OFFLINE_FALLBACK=""
 if [ -n "$BUNDLE" ] && [ -f "$BUNDLE" ] && [ "${MINI_FORCE_OFFLINE:-0}" != "1" ]; then
     _off_build=$(tar -xOzf "$BUNDLE" 'veradroid-mini/build' 2>/dev/null | tr -d '\r\n' || true)
     [ -z "$_off_build" ] && _off_build=$(tar -xOzf "$BUNDLE" './build' 2>/dev/null | tr -d '\r\n' || true)
     [ -z "$_off_build" ] && _off_build="0.1.0"
-    _cur_build=$(cat "$VD/build" 2>/dev/null | tr -d '\r\n' || true)
-    if ver_lt "$_off_build" "$MINI_BUILD" || { [ -n "$_cur_build" ] && ver_lt "$_off_build" "$_cur_build"; }; then
-        echo "[install] stale offline bundle detected: $BUNDLE (build=$_off_build < target=$MINI_BUILD cur=${_cur_build:-none}); trying online first"
-        say "检测到本地离线包为旧版 ($_off_build < $MINI_BUILD)，优先在线拉取最新版..." \
-            "Stale offline bundle ($_off_build < $MINI_BUILD); trying online download..."
+    if ver_lt "$_off_build" "0.2.0"; then
+        echo "[install] ancient pre-Turbo offline bundle detected: $BUNDLE (build=$_off_build < 0.2.0); trying online first"
+        say "检测到很老的 0.1.x 离线包 ($_off_build)，优先在线拉取最新版（断网将自动使用本地包）..." \
+            "Ancient offline bundle ($_off_build); trying online first..."
         OFFLINE_FALLBACK="$BUNDLE"
         BUNDLE=""
+    else
+        echo "[install] honoring user offline bundle: $BUNDLE (build=$_off_build)"
     fi
 fi
 
-if [ -n "$BUNDLE" ] && [ -f "$BUNDLE" ]; then
-    echo "[install] using offline bundle: $BUNDLE"
-    say "使用本地离线包安装 VeraDroid Mini..." "Using offline bundle for VeraDroid Mini..."
-else
-    URL="${MINI_BASE_URL%/}/veradroid-mini-${FAM}-${MINI_VER}.tar.gz"
-    BUNDLE="$VD/tmp/veradroid-mini-${FAM}-${MINI_VER}.tar.gz"
-    say "正在下载 VeraDroid Mini ($FAM)..." "Downloading VeraDroid Mini ($FAM)..."
-    echo "[install] downloading $URL -> $BUNDLE"
-    # Run curl with resume (-C -) + live MB progress + low-speed timeout + automatic -k TLS fallback for old Kindle certs
-    _dl_ok=0; _dl_rc=0
-    for _tls in "" "-k"; do
+# Helper: resilient curl download with automatic resume across TCP resets (rc=56/18/28/52) & TLS -k fallback
+mini_curl_dl() {
+    _u=$1; _dst=$2; _label=$3; _en=$4
+    _ok=0; _rc=0; _tls=""
+    _att=0
+    while [ "$_att" -lt 6 ]; do
+        _att=$((_att + 1))
         (
             _el=0
             while :; do
                 sleep 4
                 _el=$((_el + 4))
                 _sz=0
-                [ -f "$BUNDLE.part" ] && _sz=$(wc -c < "$BUNDLE.part" 2>/dev/null || echo 0)
+                [ -f "$_dst" ] && _sz=$(wc -c < "$_dst" 2>/dev/null || echo 0)
                 _mb=$(( _sz / 1048576 ))
-                say "正在下载 VeraDroid Mini ($FAM)... 已下载 ${_mb} MB (${_el}s，若持续 0 MB 将在 25 秒后自动超时，建议改用离线包)" \
-                    "Downloading VeraDroid Mini ($FAM)... ${_mb} MB (${_el}s)"
+                say "${_label} 已下载 ${_mb} MB（第 ${_att}/6 次尝试，${_el}s）" \
+                    "${_en} ${_mb} MB (try ${_att}/6, ${_el}s)"
             done
         ) >/dev/null 2>&1 &
-        _prog_pid=$!
-        if curl -fSL $_tls -C - --speed-time 25 --speed-limit 2048 --retry 2 --retry-delay 2 --connect-timeout 20 --max-time 300 "$URL" -o "$BUNDLE.part"; then
-            _dl_ok=1; _dl_rc=0
+        _pp=$!
+        if curl -fSL $_tls -C - --speed-time 25 --speed-limit 2048 --connect-timeout 20 --max-time 300 "$_u" -o "$_dst"; then
+            _ok=1; _rc=0
         else
-            _dl_rc=$?
+            _rc=$?
         fi
-        kill "$_prog_pid" 2>/dev/null || true
-        wait "$_prog_pid" 2>/dev/null || true
-        [ "$_dl_ok" = 1 ] && break
-        echo "[install] curl failed (rc=$_dl_rc, tls='${_tls:-strict}')"
-        # Retry with -k only on TLS/cert/clock errors (35, 60, 77); abort otherwise
-        case "$_dl_rc" in 35|60|77) [ -z "$_tls" ] && continue ;; esac
+        kill "$_pp" 2>/dev/null || true
+        wait "$_pp" 2>/dev/null || true
+        [ "$_ok" = 1 ] && return 0
+        echo "[install] curl attempt $_att failed (rc=$_rc, tls='${_tls:-strict}')"
+        case "$_rc" in
+            35|60|77) [ -z "$_tls" ] && { _tls="-k"; continue; } ;;
+            18|28|52|56) sleep 2; continue ;;
+            33) rm -f "$_dst" 2>/dev/null || true; sleep 1; continue ;; # HTTP range mismatch: restart clean
+        esac
         break
     done
-    if [ "$_dl_ok" != 1 ]; then
+    return "${_rc:-1}"
+}
+
+if [ -n "$BUNDLE" ] && [ -f "$BUNDLE" ]; then
+    echo "[install] using offline bundle: $BUNDLE"
+    say "使用本地离线包安装 VeraDroid Mini（无需重新下载系统包）..." "Using offline bundle for VeraDroid Mini..."
+else
+    # Fetch bootstrap-mini.json to pin URL & sha256 so curl -C - NEVER splices two different releases into a corrupt .part!
+    _exp_url="${MINI_BASE_URL%/}/veradroid-mini-${FAM}-${MINI_VER}.tar.gz"
+    _exp_sha=""
+    _mj="$VD/tmp/bm-fam.json"
+    rm -f "$_mj"
+    if curl -fsSL --connect-timeout 10 --max-time 15 "$MINI_MANIFEST_URL" -o "$_mj" 2>/dev/null \
+       || curl -fsSL -k --connect-timeout 10 --max-time 15 "$MINI_MANIFEST_URL" -o "$_mj" 2>/dev/null; then
+        _fam_blk=$(sed -n "/\"$FAM\"/,/}/p" "$_mj" 2>/dev/null || true)
+        _fu=$(printf '%s\n' "$_fam_blk" | sed -n 's/.*"url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+        _fs=$(printf '%s\n' "$_fam_blk" | sed -n 's/.*"sha256"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+        [ -n "$_fu" ] && _exp_url="$_fu"
+        [ -n "$_fs" ] && _exp_sha="$_fs"
+    fi
+    rm -f "$_mj"
+    _tag=$(printf '%s' "${_exp_sha:-$MINI_BUILD}" | cut -c1-8)
+    # Remove any stale .part from older releases so -C - can never corrupt gzip!
+    for _oldp in "$VD/tmp"/veradroid-mini-"$FAM"-*.part; do
+        [ -f "$_oldp" ] && [ "$_oldp" != "$VD/tmp/veradroid-mini-${FAM}-${_tag}.tar.gz.part" ] && rm -f "$_oldp" 2>/dev/null || true
+    done
+    URL="$_exp_url"
+    BUNDLE="$VD/tmp/veradroid-mini-${FAM}-${_tag}.tar.gz"
+    say "正在下载 VeraDroid Mini ($FAM)..." "Downloading VeraDroid Mini ($FAM)..."
+    echo "[install] downloading $URL -> $BUNDLE (sha=${_exp_sha:-none})"
+    _dl_rc=0
+    if mini_curl_dl "$URL" "$BUNDLE.part" "正在下载 VeraDroid Mini ($FAM)..." "Downloading VeraDroid Mini ($FAM)..."; then
+        mv -f "$BUNDLE.part" "$BUNDLE"
+        if [ -n "$_exp_sha" ] && command -v sha256sum >/dev/null 2>&1; then
+            _got_sha=$(sha256sum "$BUNDLE" | awk '{print $1}')
+            if [ "$_got_sha" != "$_exp_sha" ]; then
+                echo "[install] sha256 mismatch after download (want=$_exp_sha got=$_got_sha); deleting corrupt file"
+                rm -f "$BUNDLE"
+                die "下载的安装包校验不完整，已自动清理残片，请重新点一次安装（或改用离线包）" "Downloaded bundle SHA256 mismatch (cleaned)"
+            fi
+        fi
+        DOWNLOADED=1
+    else
+        _dl_rc=$?
         if [ -n "$OFFLINE_FALLBACK" ] && [ -f "$OFFLINE_FALLBACK" ]; then
             echo "[install] online download failed (rc=$_dl_rc); falling back to offline bundle: $OFFLINE_FALLBACK"
             say "在线下载失败，回退使用本地离线包安装..." "Online download failed; using local offline bundle..."
-            rm -f "$BUNDLE.part" 2>/dev/null || true
             BUNDLE="$OFFLINE_FALLBACK"
-        elif [ "$_dl_rc" = 28 ]; then
-            die "下载超时（当前网络连海外服务器过慢），建议直接下载官网离线包放到 Kindle 根目录后重试！" \
-                "Download timed out (slow network). Please place the offline bundle in Kindle root and retry."
+        elif [ "$_dl_rc" = 28 ] || [ "$_dl_rc" = 56 ]; then
+            die "当前网络连海外服务器断流/超时（错误码 $_dl_rc），已保留断点进度；再点一次安装可继续断点续传，或直接放官网离线包到 Kindle 根目录！" \
+                "Network reset/timeout (curl rc=$_dl_rc). Retry to resume, or place offline bundle in Kindle root."
         else
             die "下载失败 (错误码 $_dl_rc)，请检查 Wi-Fi 或使用离线包" "Download failed (curl rc=$_dl_rc)"
         fi
-    else
-        mv -f "$BUNDLE.part" "$BUNDLE"
-        DOWNLOADED=1
     fi
 fi
 
-# Verify optional sha256 sidecar and gzip integrity
+# Verify optional sha256 sidecar and gzip integrity (auto-delete corrupt downloaded file)
 if [ -f "$BUNDLE.sha256" ] && command -v sha256sum >/dev/null 2>&1; then
     _exp=$(awk '{print $1; exit}' "$BUNDLE.sha256" 2>/dev/null || true)
     _got=$(sha256sum "$BUNDLE" | awk '{print $1}')
-    [ -z "$_exp" ] || [ "$_exp" = "$_got" ] || die "安装包校验失败 (SHA256 不匹配)" "Bundle SHA256 mismatch"
+    if [ -n "$_exp" ] && [ "$_exp" != "$_got" ]; then
+        [ "$DOWNLOADED" = 1 ] && rm -f "$BUNDLE"
+        die "安装包校验失败 (SHA256 不匹配)" "Bundle SHA256 mismatch"
+    fi
 fi
-gzip -t "$BUNDLE" >/dev/null 2>&1 || die "安装包损坏 (gzip 校验失败)" "Corrupt bundle (gzip check failed)"
+if ! gzip -t "$BUNDLE" >/dev/null 2>&1; then
+    [ "$DOWNLOADED" = 1 ] && rm -f "$BUNDLE"
+    die "安装包损坏 (gzip 校验失败)，请重新下载完整离线包或再点一次安装" "Corrupt bundle (gzip check failed)"
+fi
 
 # --- 2b. Pre-install kernel compatibility guard (4.1.15-lab126 needs exact uname-v binder.ko) ---
 case "$KREL" in
@@ -627,12 +678,12 @@ if [ "$_pre_count" -eq 0 ] && [ "$_weread_installed" -eq 0 ]; then
         _wr_part="$SYS/preinstall/weread.apk.part"
         _wr_dest="$SYS/preinstall/weread.apk"
         rm -f "$_wr_part"
-        say "正在自动下载官方微信读书墨水屏版（约 122 MB）..." \
-            "Downloading official WeRead E-Ink APK (~122 MB)..."
+        say "系统已装好！正在补充下载微信读书 1.9.7 轻量去更新版（仅 37 MB）..." \
+            "Downloading WeRead 1.9.7 light no-update APK (~37 MB)..."
         echo "[install] auto-downloading WeRead APK: $_wr_url -> $_wr_dest"
         _dl_ok=0
         if command -v curl >/dev/null 2>&1; then
-            curl -fSL --speed-time 25 --speed-limit 2048 --retry 2 --retry-delay 2 --connect-timeout 20 --max-time 300 "$_wr_url" -o "$_wr_part" && _dl_ok=1 || true
+            mini_curl_dl "$_wr_url" "$_wr_part" "正在补充下载微信读书 1.9.7（仅 37 MB）..." "Downloading WeRead 1.9.7 (~37 MB)..." && _dl_ok=1 || true
         elif command -v wget >/dev/null 2>&1; then
             for _try in 1 2 3; do
                 wget -q -T 60 -O "$_wr_part" "$_wr_url" && { _dl_ok=1; break; } || rm -f "$_wr_part"

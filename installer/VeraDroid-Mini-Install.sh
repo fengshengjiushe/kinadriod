@@ -17,7 +17,7 @@ trap 'lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null || true' 
 
 VD=/mnt/base-us/veradroid-mini
 DOC=/mnt/us/documents
-MINI_BUILD=${MINI_BUILD:-0.2.2}
+MINI_BUILD=${MINI_BUILD:-0.2.3}
 export MINI_BUILD
 BS_URL=${MINI_BOOTSTRAP_URL:-https://veradroid.wenjin.jp/static/bootstrap-mini.sh}
 
@@ -37,7 +37,9 @@ if command -v eips >/dev/null 2>&1; then
     eips 1 4 "Downloading VeraDroid Mini installer..." >/dev/null 2>&1 || true
 fi
 
-if curl -fsSL --retry 3 --connect-timeout 20 --max-time 120 "$BS_URL" -o "$B.part" && [ -s "$B.part" ] && sh -n "$B.part"; then
+if { curl -fsSL --retry 3 --connect-timeout 20 --max-time 120 "$BS_URL" -o "$B.part" \
+     || curl -fsSL -k --retry 2 --connect-timeout 20 --max-time 120 "$BS_URL" -o "$B.part"; } \
+   && [ -s "$B.part" ] && sh -n "$B.part"; then
     mv -f "$B.part" "$B"
     chmod 755 "$B"
     exec sh "$B"
