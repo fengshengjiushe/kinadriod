@@ -1,7 +1,11 @@
 package com.veradroid.mini;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.content.Intent;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -24,7 +28,7 @@ import java.util.Map;
 
 public class MiniPanelActivity extends Activity {
     private static final long USER_EDIT_GUARD_MS = 1500L;
-    private static final String DEFAULT_BUILD = "0.2.3";
+    private static final String DEFAULT_BUILD = "0.2.4";
     private static final int[] FLASH_PRESETS = {0, 5, 10, 15, 20};
     private static final int[] ROTATE_PRESETS = {0, 90, 180, 270};
 
@@ -48,6 +52,11 @@ public class MiniPanelActivity extends Activity {
     private boolean directBoot = false;
     private boolean accelHw = false;
     private boolean autoRotate = true;
+    private boolean pageKeysHw = false;
+    private boolean pageKeysSwap = false;
+    private boolean animOn = false;
+    private long lastAnimSetAt = 0L;
+    private long lastPageKeysSwapSetAt = 0L;
     private int batteryPct = -1;
     private boolean batteryCharging = false;
     private boolean hasLight = true;
@@ -91,6 +100,8 @@ public class MiniPanelActivity extends Activity {
     private TextView btnWifi;
     private TextView btnDirectBoot;
     private TextView btnAutoRotate;
+    private TextView btnAnim;
+    private TextView btnPageKeysSwap;
     private TextView btnUploadDiag;
     private TextView btnCheckUpdate;
     private TextView btnCleanCache;
@@ -373,6 +384,13 @@ public class MiniPanelActivity extends Activity {
         }
         accelHw = "1".equals(s.get("ACCEL_HW"));
         autoRotate = !"0".equals(s.get("KFB_AUTO_ROTATE"));
+        pageKeysHw = "1".equals(s.get("PAGE_KEYS_HW"));
+        if (now - lastPageKeysSwapSetAt > USER_EDIT_GUARD_MS) {
+            pageKeysSwap = "1".equals(s.get("PAGE_KEYS_SWAP"));
+        }
+        if (now - lastAnimSetAt > USER_EDIT_GUARD_MS) {
+            animOn = parseInt(s.get("KFB_ANIM_MODE"), 0) != 0;
+        }
         if (now - lastWifiSetAt > USER_EDIT_GUARD_MS) {
             wifiOn = "1".equals(st.get("wifi"));
         }
@@ -707,7 +725,7 @@ public class MiniPanelActivity extends Activity {
             }
         });
         if (accelHw) {
-            btnAutoRotate = makeFlexButton("自动重力翻转", toggleRow, dp(8));
+            btnAutoRotate = makeFlexButton("重力：开", toggleRow, dp(8));
             btnAutoRotate.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -718,6 +736,32 @@ public class MiniPanelActivity extends Activity {
             });
         }
         card.addView(toggleRow);
+
+        // Row 3b: Page-Turn Animation + Physical Page-Key Swap (for KO3/KO2/KV)
+        LinearLayout extraRow = makeRow(dp(8));
+        btnAnim = makeFlexButton("翻页动画：关", extraRow, 0);
+        btnAnim.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                animOn = !animOn;
+                lastAnimSetAt = SystemClock.uptimeMillis();
+                KfbBridge.applySetting("KFB_ANIM_MODE", animOn ? "1" : "0");
+                refreshUi();
+            }
+        });
+        if (pageKeysHw) {
+            btnPageKeysSwap = makeFlexButton("翻页键：默认", extraRow, dp(8));
+            btnPageKeysSwap.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    pageKeysSwap = !pageKeysSwap;
+                    lastPageKeysSwapSetAt = SystemClock.uptimeMillis();
+                    KfbBridge.applySetting("PAGE_KEYS_SWAP", pageKeysSwap ? "1" : "0");
+                    refreshUi();
+                }
+            });
+        }
+        card.addView(extraRow);
 
         // Row 4: Reopen Reading App + Return to Kindle Bookshelf
         LinearLayout actionRow = makeRow(dp(8));
@@ -847,22 +891,41 @@ public class MiniPanelActivity extends Activity {
     }
 
     private void cycleRotate() {
-        int prev = rotateDeg;
-        int next = ROTATE_PRESETS[0];
+        final int prev = rotateDeg;
+        int nextVal = ROTATE_PRESETS[0];
         for (int i = 0; i < ROTATE_PRESETS.length; i++) {
             if (ROTATE_PRESETS[i] == prev) {
-                next = ROTATE_PRESETS[(i + 1) % ROTATE_PRESETS.length];
+                nextVal = ROTATE_PRESETS[(i + 1) % ROTATE_PRESETS.length];
                 break;
             }
         }
+        final int next = nextVal;
+        final boolean axisChanged = ((prev % 180) != (next % 180));
+        final String label = formatRotateName(next);
+        if (axisChanged) {
+            new AlertDialog.Builder(this)
+                    .setTitle("切换屏幕方向")
+                    .setMessage("切换为「" + label + "」将重启 Mini（防误触确认），确定继续吗？")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("确认切换", new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            applyRotate(next, true, label);
+                        }
+                    })
+                    .show();
+        } else {
+            applyRotate(next, false, label);
+        }
+    }
+
+    private void applyRotate(int next, boolean axisChanged, String label) {
         rotateDeg = next;
         lastRotateSetAt = SystemClock.uptimeMillis();
         KfbBridge.applySetting("KFB_ROTATE", String.valueOf(rotateDeg));
         refreshUi();
-        boolean axisChanged = ((prev % 180) != (next % 180));
-        String label = formatRotateName(next);
         String msg = axisChanged
-                ? ("已设为" + label + "，返回 Kindle 重进 Mini 后生效")
+                ? ("正在切换为" + label + "并重启 Mini...")
                 : ("已切换为" + label + "（即时生效）");
         if (txtDiagStatus != null) {
             txtDiagStatus.setText(msg);
@@ -937,10 +1000,11 @@ public class MiniPanelActivity extends Activity {
             txtTurboStatus.setText("VeraDroid Mini " + miniBuild + (turboOn ? " Turbo" : "")
                     + " · 可用内存 " + memStr + " MB · 剩余空间 " + diskStr + " MB");
         }
+        String timeStr = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
         if (batteryPct >= 0) {
-            txtBattery.setText(String.format(Locale.US, batteryCharging ? "充电中 %d%%" : "电量 %d%%", batteryPct));
+            txtBattery.setText(String.format(Locale.US, batteryCharging ? "%s · 充电中 %d%%" : "%s · 电量 %d%%", timeStr, batteryPct));
         } else {
-            txtBattery.setText("电量 --%");
+            txtBattery.setText(timeStr + " · 电量 --%");
         }
 
         updatingSeekBars = true;
@@ -983,6 +1047,14 @@ public class MiniPanelActivity extends Activity {
         if (btnAutoRotate != null) {
             btnAutoRotate.setText(autoRotate ? "重力：开" : "重力：关");
             styleButton(btnAutoRotate, autoRotate);
+        }
+        if (btnAnim != null) {
+            btnAnim.setText(animOn ? "翻页动画：开" : "翻页动画：关");
+            styleButton(btnAnim, animOn);
+        }
+        if (btnPageKeysSwap != null) {
+            btnPageKeysSwap.setText(pageKeysSwap ? "翻页键：对调" : "翻页键：默认");
+            styleButton(btnPageKeysSwap, pageKeysSwap);
         }
     }
 

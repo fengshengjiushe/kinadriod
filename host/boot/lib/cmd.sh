@@ -731,7 +731,7 @@ cmd_listen() {
         wifilist)    ( wifi_list ) 3>&- & ;;
         wifiscan)    ( wifi_scan ) 3>&- & ;;
         wificonnect) ( wifi_connect "$a" ) 3>&- & ;;
-        panel)   ( [ -d "$X/home" ] || { type kfb_home_chown >/dev/null 2>&1 && kfb_home_chown; }; type status_write >/dev/null 2>&1 && status_write; adb_sh_t 10 "am start -f 0x10020000 -n ${PANEL_COMPONENT:-com.veradroid.mini/.MiniPanelActivity}" >/dev/null 2>&1 ) </dev/null >/dev/null 2>&1 3>&- & ;;
+        panel)   ( [ -d "$X/home" ] || { type kfb_home_chown >/dev/null 2>&1 && kfb_home_chown; }; adb_sh_t 10 "am start -f 0x10020000 -n ${PANEL_COMPONENT:-com.veradroid.mini/.MiniPanelActivity}" >/dev/null 2>&1 & type status_write >/dev/null 2>&1 && status_write ) </dev/null >/dev/null 2>&1 3>&- & ;;
         dns)     case "$a" in ali) a=aliyun ;; dnspod) a=tencent ;; esac
                  case "$a" in
                      auto|aliyun|tencent|google)

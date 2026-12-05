@@ -314,6 +314,14 @@ fw_tidy_crash() {
 }
 
 launcher_ensure() {
+    # Guard both /mnt/base-us/documents (ext4) and /mnt/us/documents (FUSE) so returning from sleep never loses the library entry
+    for _ldir in /mnt/base-us/documents /mnt/us/documents; do
+        [ -d "$_ldir" ] || continue
+        _lf="$_ldir/VeraDroid-Mini.sh"
+        if [ ! -f "$_lf" ] && [ -f "$VD/entries/VeraDroid-Mini.sh" ]; then
+            cp -f "$VD/entries/VeraDroid-Mini.sh" "$_lf.tmp.$$" 2>/dev/null && chmod 755 "$_lf.tmp.$$" 2>/dev/null && mv -f "$_lf.tmp.$$" "$_lf" 2>/dev/null && t "launcher: Mini library entry file restored at $_lf"
+        fi
+    done
     [ -d /mnt/us/documents ] || return 0
     L="/mnt/us/documents/VeraDroid-Mini.sh"
     if [ ! -f "$L" ]; then
@@ -458,6 +466,8 @@ framework_start() {
     if [ -n "$NOFW" ]; then
         ( cd / && setsid sh -c 'sleep 120; i=0; while [ $i -lt 50 ] && initctl status chroot 2>/dev/null | grep -q "start/"; do usleep 200000; i=$((i + 1)); done; for m in $(awk "\$2 ~ \"^/var/tmp/chroot/\" {print \$2}" /proc/mounts | sort | uniq -d); do awk -v d="$m/" "index(\$2, d) == 1 { f = 1 } END { exit !f }" /proc/mounts && continue; c=$(awk -v m="$m" "\$2 == m" /proc/mounts | wc -l); while [ "$c" -gt 1 ]; do umount -l "$m" 2>/dev/null || break; c=$((c - 1)); done; done' </dev/null >/dev/null 2>&1 & )
     fi
+    # Synchronously ensure VeraDroid-Mini.sh exists on user store before handing back to Kindle UI
+    launcher_ensure 2>/dev/null || true
     if [ -f $W/usb.switched ]; then
         rm -f $W/usb.switched
         t "fw: usb switch active, skipping delayed post-resume tasks"
