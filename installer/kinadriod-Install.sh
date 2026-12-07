@@ -14,7 +14,7 @@ VD=/mnt/base-us/kinadriod
 SYS=/mnt/base-us/system/kinadriod
 SYSTEM_IMG=$VD/kinadriod-sys.img
 W=/dev/shm/kinadriod
-KIN_VER=1.1.0
+KIN_VER=1.2.0
 SCRIPT_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd || echo /mnt/us/documents)
 
 mkdir -p "$VD/logs" "$VD/state" "$VD/tmp" "$VD/apks" "$VD/fonts" "$VD/screensaver" 2>/dev/null || true
@@ -224,7 +224,7 @@ kin_mount_sys || die "无法挂载系统镜像 $SYSTEM_IMG" "Failed to mount sys
 say "正在安装 kinadriod 宿主组件..." "Installing kinadriod host files..."
 _nice=""; command -v nice >/dev/null 2>&1 && _nice="nice -n 19"
 STAGE="$VD/tmp/extract.$$"; rm -rf "$STAGE"; mkdir -p "$STAGE"
-$_nice tar -xzf "$BUNDLE" -C "$STAGE" --exclude='*veradroid-mini-rootfs.tar.gz' \
+$_nice tar -xzf "$BUNDLE" -C "$STAGE" --exclude='*rootfs.tar.gz' --exclude='*system.sqsh' \
     || die "解压宿主组件失败" "Failed to extract host files"
 
 SRC="$STAGE"
@@ -252,14 +252,28 @@ mkdir -p "$VD/apks" "$VD/fonts" "$VD/screensaver" 2>/dev/null || true
 [ -f "$VD/fonts/把自定义字体放这里.txt" ] || printf '%s\n' "把静态字重 .ttf / .otf / .ttc 字体放入此文件夹（勿放 VariableFont 可变字体），在控制面板点「字体」即可切换。" > "$VD/fonts/把自定义字体放这里.txt" 2>/dev/null || true
 [ -f "$VD/screensaver/把壁纸放这里.txt" ] || printf '%s\n' "把 .png / .jpg 壁纸放入此文件夹。带透明通道（RGBA）的 PNG 锁屏时会自动叠加透出当前阅读页面！" > "$VD/screensaver/把壁纸放这里.txt" 2>/dev/null || true
 
-# 7. Stream Micro-AOSP rootfs into $SYS/rootfs (preserving $SYS/data)
-say "正在解压 Android 7.1 精简系统（约 1–2 分钟）..." "Extracting Android 7.1 rootfs (1-2 min)..."
-ROOTFS_ENTRY=$(tar -tzf "$BUNDLE" | grep 'veradroid-mini-rootfs\.tar\.gz$' | head -n 1 || true)
+# 7. Stream native kinadriod rootfs (+ optional SquashFS system.sqsh on k49/pw6) into $SYS (preserving $SYS/data)
+SQSH_ENTRY=$(tar -tzf "$BUNDLE" | grep 'system\.sqsh$' | head -n 1 || true)
+ROOTFS_ENTRY=$(tar -tzf "$BUNDLE" | grep 'rootfs\.tar\.gz$' | head -n 1 || true)
 [ -n "$ROOTFS_ENTRY" ] || die "安装包缺少系统镜像数据" "Bundle missing rootfs"
+if [ -n "$SQSH_ENTRY" ] && ! grep -qw squashfs /proc/filesystems 2>/dev/null; then
+    die "当前内核不支持 SquashFS，请改用 legacy 离线包" "Kernel lacks SquashFS support"
+fi
 
-rm -rf "$SYS/rootfs.old" "$SYS/data/dalvik-cache"/* 2>/dev/null || true
+rm -rf "$SYS/rootfs.old" "$SYS/system.sqsh.new" "$SYS/data/dalvik-cache"/* 2>/dev/null || true
 _sys_free_kb=$(df -k "$SYS" 2>/dev/null | awk 'NR==2{print $4}' || echo 0)
 [ "${_sys_free_kb:-0}" -lt 358400 ] && [ -f "$SYS/vdswap.img" ] && rm -f "$SYS/vdswap.img" 2>/dev/null || true
+
+if [ -n "$SQSH_ENTRY" ]; then
+    say "正在写入 SquashFS 只读系统镜像（约 30 秒）..." "Writing SquashFS system.sqsh (~30s)..."
+    $_nice tar -xOzf "$BUNDLE" "$SQSH_ENTRY" > "$SYS/system.sqsh.new" \
+        || die "写入 system.sqsh 失败" "Failed to extract system.sqsh"
+    chmod 644 "$SYS/system.sqsh.new" 2>/dev/null || true
+    mv -f "$SYS/system.sqsh.new" "$SYS/system.sqsh"
+else
+    say "正在解压 kinadriod 精简系统（约 1–2 分钟）..." "Extracting kinadriod rootfs (1-2 min)..."
+    rm -f "$SYS/system.sqsh" 2>/dev/null || true
+fi
 
 rm -rf "$SYS/rootfs.new"; mkdir -p "$SYS/rootfs.new"
 $_nice tar -xOzf "$BUNDLE" "$ROOTFS_ENTRY" | $_nice tar -xzf - -C "$SYS/rootfs.new" \

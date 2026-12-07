@@ -161,14 +161,20 @@ PROPS
 
 slim_block_set() {
     _f=$1; [ -f "$_f" ] || return 0
-    _new=$W/slim.new.$$; _cur=$W/slim.cur.$$
+    _new=$W/slim.new.$$; _cur=$W/slim.cur.$$; _out=$W/slim.out.$$
     cat > "$_new"
     sed -n "/^# >>> vd-slim/,/^# <<< vd-slim/p" "$_f" | sed '1d;$d' > "$_cur"
     if cmp -s "$_new" "$_cur"; then rm -f "$_new" "$_cur"; return 1; fi
     { sed "/^# >>> vd-slim/,/^# <<< vd-slim/d" "$_f"
-      if [ -s "$_new" ]; then echo "$SLIM_B"; cat "$_new"; echo "$SLIM_E"; fi; } > "$_f.vdslim" \
-        && chmod 644 "$_f.vdslim" && mv -f "$_f.vdslim" "$_f"
-    rm -f "$_new" "$_cur"
+      if [ -s "$_new" ]; then echo "$SLIM_B"; cat "$_new"; echo "$SLIM_E"; fi; } > "$_out"
+    if [ -s "$_out" ]; then
+        if type sqsh_active >/dev/null 2>&1 && sqsh_active && [ "$_f" = "$R/system/build.prop" ]; then
+            cat "$_out" > "$_f" 2>/dev/null || true
+        else
+            cp -f "$_out" "$_f.vdslim" && chmod 644 "$_f.vdslim" && mv -f "$_f.vdslim" "$_f"
+        fi
+    fi
+    rm -f "$_new" "$_cur" "$_out"
     return 0
 }
 
@@ -293,12 +299,14 @@ slim_ministub() {
 
 slim_apply() {
     [ -f "$R/init.kindle.rc" ] && [ -f "$R/system/build.prop" ] || return 0
-    slim_ministub
+    _sa_sqsh=0
+    type sqsh_active >/dev/null 2>&1 && sqsh_active && _sa_sqsh=1
+    [ "$_sa_sqsh" = 1 ] || slim_ministub
     if [ "${SLIM:-1}" = 1 ]; then
         slim_rc_block | slim_block_set "$R/init.kindle.rc" && t "slim: init.kindle.rc updated (dead daemons disabled)"
         slim_prop_block | slim_block_set "$R/system/build.prop" && t "slim: build.prop updated"
-        slim_prune
-        slim_preloaded_classes
+        [ "$_sa_sqsh" = 1 ] || slim_prune
+        [ "$_sa_sqsh" = 1 ] || slim_preloaded_classes
     else
         : | slim_block_set "$R/init.kindle.rc"
         : | slim_block_set "$R/system/build.prop"
@@ -307,6 +315,7 @@ slim_apply() {
 }
 
 su_hide() {
+    type sqsh_active >/dev/null 2>&1 && sqsh_active && return 0
     _sx=$R/system/xbin
     [ -d "$_sx" ] || return 0
     if [ "${HIDE_SU:-1}" = 1 ]; then

@@ -45,12 +45,13 @@ vdshim_prepare() {
     case "${KFB_FASTIO:-2}" in 0) rm -f "$X/fastio" ;; 1) echo 1 > "$X/fastio" ;; *) echo 2 > "$X/fastio" ;; esac
     _dst=$R/system/lib/libvdshim.so
     [ -f "$VD/bin/libvdshim.so" ] && [ -f "$_dst" ] || return 0
+    [ -f "$W/sqsh.mounted" ] && return 0
     cmp -s "$VD/bin/libvdshim.so" "$_dst" && return 0
     cp "$VD/bin/libvdshim.so" "$_dst.new" && chmod 644 "$_dst.new" && mv -f "$_dst.new" "$_dst" || rm -f "$_dst.new"
 }
 
 hwc_prepare() {
-    if [ -f "$VD/bin/hwcomposer.kindle.so" ] && [ -d "$R/system/lib/hw" ]; then
+    if [ ! -f "$W/sqsh.mounted" ] && [ -f "$VD/bin/hwcomposer.kindle.so" ] && [ -d "$R/system/lib/hw" ]; then
         if ! cmp -s "$VD/bin/hwcomposer.kindle.so" "$R/system/lib/hw/hwcomposer.kindle.so"; then
             cp "$VD/bin/hwcomposer.kindle.so" "$R/system/lib/hw/hwcomposer.kindle.so.new" \
                 && chmod 644 "$R/system/lib/hw/hwcomposer.kindle.so.new" \
@@ -381,8 +382,12 @@ container_start() {
 run_in_ns() {
     TOUCH=$1; KEYS=$2; PTKEYS=$3
     mount --make-rprivate / 2>/dev/null
-    mount --bind "$R" "$R" || exit 1
+    mount --rbind "$R" "$R" || mount --bind "$R" "$R" || exit 1
     mount -o remount,ro,bind "$R" 2>/dev/null || true
+    # Defense-in-depth: if $R/system was shadowed on non-recursive bind fallback, re-mount SquashFS inside ns
+    if [ ! -e "$R/system/bin/app_process32" ] && [ ! -e "$R/system/bin/app_process" ] && type sqsh_mount >/dev/null 2>&1; then
+        sqsh_mount --in-ns || exit 1
+    fi
     [ -d "$R/acct" ] && mount -t tmpfs -o rw,size=64k tmpfs "$R/acct" 2>/dev/null || true
     mount -t tmpfs -o nosuid,mode=755 tmpfs "$R/dev" || exit 1
     for _n in null zero full tty random urandom kmsg fuse; do

@@ -51,7 +51,11 @@ heap_values() {
 
 _bp_set() { # file key val
     if grep -q "^$2=" "$1"; then
-        sed -i "s|^$2=.*|$2=$3|" "$1"
+        if type prop_sed_inplace >/dev/null 2>&1; then
+            prop_sed_inplace "s|^$2=.*|$2=$3|" "$1"
+        else
+            sed -i "s|^$2=.*|$2=$3|" "$1"
+        fi
     else
         echo "$2=$3" >> "$1"
     fi

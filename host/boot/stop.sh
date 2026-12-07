@@ -3,7 +3,7 @@
 # Ultra-Slim clean stop & Kindle UI restore
 VD=${VD:-$(cd "$(dirname "$0")/.." && pwd)}
 . "$VD/boot/lib/common.sh"
-for _m in settings memory freeze framework container input network; do
+for _m in settings squashfs memory freeze framework container input network; do
     . "$VD/boot/lib/$_m.sh"
 done
 
@@ -100,6 +100,7 @@ rm -rf "$W/exiting" "$W/kfb"
 
 if [ -n "$STALE" ]; then
     zram_restore 2>/dev/null || true
+    type sqsh_umount >/dev/null 2>&1 && sqsh_umount
     storage_umount
     exit 0
 fi
@@ -118,6 +119,7 @@ else
 fi
 
 sys_holders_kill
+type sqsh_umount >/dev/null 2>&1 && sqsh_umount
 storage_umount
 [ -z "$SHUT" ] && [ -z "$RS" ] && userstore_check
 echo stopped
