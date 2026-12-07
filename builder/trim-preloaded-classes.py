@@ -78,6 +78,8 @@ DROP_PREFIXES = (
     "android.media.effect.",
     "android.media.browse.",
     "android.media.session.",
+    "android.media.soundtrigger.",
+    "android.text.style.TtsSpan",
     "com.android.internal.midi.",
     "com.android.internal.alsa.",
     "android.mtp.",

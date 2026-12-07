@@ -100,8 +100,7 @@ normalize_perms() { # dir
     _d=$1
     find "$_d" -type d -exec chmod 0755 {} +
     find "$_d" -type f -exec chmod 0644 {} +
-    chmod 0755 "$_d/bin/"* "$_d/boot/"*.sh "$_d/boot/direct-boot/"*.sh "$_d/entries/"*.sh "$_d/kual/VeraDroid-Mini/"*.sh "$_d/bootstrap-mini.sh" 2>/dev/null || true
-    [ -f "$_d/boot/lib/auto-update.sh" ] && chmod 0755 "$_d/boot/lib/auto-update.sh"
+    chmod 0755 "$_d/bin/"* "$_d/boot/"*.sh "$_d/entries/"*.sh "$_d/kual/VeraDroid-Mini/"*.sh "$_d/bootstrap-mini.sh" 2>/dev/null || true
     [ -f "$_d/libandroid_runtime.so" ] && chmod 0755 "$_d/libandroid_runtime.so"
     return 0
 }
@@ -132,15 +131,10 @@ verify_bundle() { # tarball fam
         veradroid-mini/bin/fbink \
         veradroid-mini/bin/veradroid-epd \
         veradroid-mini/bin/veradroid-input \
-        veradroid-mini/bin/vdbtkeys \
         veradroid-mini/bin/vdkaf \
-        veradroid-mini/bin/slirp4netns \
         veradroid-mini/boot/veradroid.sh \
         veradroid-mini/boot/stop.sh \
         veradroid-mini/boot/uninstall.sh \
-        veradroid-mini/boot/direct-boot/enable-direct-boot.sh \
-        veradroid-mini/boot/direct-boot/disable-direct-boot.sh \
-        veradroid-mini/boot/direct-boot/return-kindle.sh \
         veradroid-mini/entries/VeraDroid-Mini.sh \
         veradroid-mini/entries/VeraDroid-Mini-Uninstall.sh; do
         if ! printf '%s\n' "$_lst" | grep -qE "^-rwx.* ${_req}$"; then
@@ -149,11 +143,6 @@ verify_bundle() { # tarball fam
             exit 1
         fi
     done
-    if ! printf '%s\n' "$_lst" | grep -q ' veradroid-mini/boot/direct-boot/veradroid-mini-boot\.conf$'; then
-        echo "ERROR: missing veradroid-mini/boot/direct-boot/veradroid-mini-boot.conf in $_tb" >&2
-        rm -f "$_tb"
-        exit 1
-    fi
     if ! printf '%s\n' "$_lst" | grep -q ' veradroid-mini/veradroid-mini-rootfs\.tar\.gz$'; then
         echo "ERROR: missing veradroid-mini-rootfs.tar.gz in $_tb" >&2
         rm -f "$_tb"

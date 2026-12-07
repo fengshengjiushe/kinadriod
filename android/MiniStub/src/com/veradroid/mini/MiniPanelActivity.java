@@ -1,18 +1,13 @@
 package com.veradroid.mini;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.DialogInterface;
 import android.content.Intent;
-import java.text.SimpleDateFormat;
-import java.util.Date;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -20,1138 +15,416 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
 import android.widget.TextView;
-import android.widget.Toast;
-import java.util.Locale;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
+/**
+ * 100% Flat Monochrome E-Ink Top Control Panel.
+ * Features: custom razor-flat backlight progress bar (zero 3D SeekBar), Home / App switcher,
+ * Refresh modes, Wi-Fi, Global Font picker, Wallpaper rotation mode, APK install/uninstall, Return to Kindle.
+ */
 public class MiniPanelActivity extends Activity {
-    private static final long USER_EDIT_GUARD_MS = 1500L;
-    private static final String DEFAULT_BUILD = "0.2.4";
-    private static final int[] FLASH_PRESETS = {0, 5, 10, 15, 20};
-    private static final int[] ROTATE_PRESETS = {0, 90, 180, 270};
-
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Runnable statusRefreshTask = new Runnable() {
-        @Override
-        public void run() {
-            if (!isFinishing()) {
-                loadState();
-                refreshUi();
-            }
-        }
-    };
-
-    private int smoothMode = 2;      // 3=清晰, 2=均衡, 4=极速
-    private float contrast = 1.3f;   // 1.0..2.5
-    private boolean invertOn = false;
-    private int flashPages = 8;      // 0=关闭, 5/10/15/20页
-    private int rotateDeg = 0;       // 0=竖屏, 90=横屏, 180=倒置, 270=反横
-    private boolean wifiOn = false;
-    private boolean directBoot = false;
-    private boolean accelHw = false;
-    private boolean autoRotate = true;
-    private boolean pageKeysHw = false;
-    private boolean pageKeysSwap = false;
-    private boolean animOn = false;
-    private long lastAnimSetAt = 0L;
-    private long lastPageKeysSwapSetAt = 0L;
-    private int batteryPct = -1;
-    private boolean batteryCharging = false;
-    private boolean hasLight = true;
     private int lightLevel = 0;
     private int lightMax = 24;
-    private boolean hasWarmth = false;
-    private int warmthLevel = 0;
-    private String singleApp = KfbBridge.DEFAULT_SINGLE_APP;
-    private String miniBuild = DEFAULT_BUILD;
-    private int memFreeMb = -1;
-    private int diskFreeMb = -1;
-    private boolean turboOn = true;
+    private int smoothMode = 2;
+    private boolean wifiOn = false;
+    private boolean hasBt = false;
+    private boolean btOn = false;
+    private boolean invertOn = false;
+    private boolean hudOn = true;
+    private boolean aotDone = false;
+    private boolean aotRunning = false;
+    private String systemFont = "";
+    private String saverMode = "rotate";
+    private boolean saverTrans = true;
+    private String saverOne = "";
+    private List<String> userApps;
+    private long lastLightSendMs = 0L;
 
-    private long lastLightSetAt = 0L;
-    private long lastWarmthSetAt = 0L;
-    private long lastModeSetAt = 0L;
-    private long lastContrastSetAt = 0L;
-    private long lastInvertSetAt = 0L;
-    private long lastFlashSetAt = 0L;
-    private long lastRotateSetAt = 0L;
-    private long lastWifiSetAt = 0L;
-    private long lastDirectBootSetAt = 0L;
-    private boolean updatingSeekBars = false;
-
-    private TextView txtTitle;
-    private TextView txtBattery;
-    private TextView txtTurboStatus;
-    private View lightRow;
-    private TextView txtLight;
-    private SeekBar seekLight;
-    private View warmthRow;
-    private TextView txtWarmth;
-    private SeekBar seekWarmth;
-    private TextView btnClearMode;
-    private TextView btnBalancedMode;
-    private TextView btnFastMode;
-    private TextView txtContrast;
-    private TextView btnInvert;
-    private TextView btnAutoFlash;
-    private TextView btnRotate;
+    private TextView txtInfo;
+    private FlatUi.FlatProgressBar lightBar;
+    private TextView btnLightToggle;
     private TextView btnWifi;
-    private TextView btnDirectBoot;
-    private TextView btnAutoRotate;
-    private TextView btnAnim;
-    private TextView btnPageKeysSwap;
-    private TextView btnUploadDiag;
-    private TextView btnCheckUpdate;
-    private TextView btnCleanCache;
-    private TextView txtDiagStatus;
-
-    private boolean diagUploading = false;
-    private long diagStartMtime = 0L;
-    private int diagPollAttempts = 0;
-
-    private boolean updateChecking = false;
-    private long updateStartMtime = 0L;
-    private int updatePollAttempts = 0;
-
-    private boolean cacheCleaning = false;
-    private long cleanStartMtime = 0L;
-    private int cleanPollAttempts = 0;
-
-    private final Runnable diagPollTask = new Runnable() {
-        @Override
-        public void run() {
-            if (isFinishing() || !diagUploading) return;
-            diagPollAttempts++;
-            String res = KfbBridge.readDiagResult();
-            long mt = KfbBridge.getDiagResultMtime();
-            boolean fresh = (res != null) && (mt > diagStartMtime || diagPollAttempts >= 2);
-            if (fresh && (res.startsWith("OK:") || res.startsWith("ERR:"))) {
-                diagUploading = false;
-                if (btnUploadDiag != null) {
-                    btnUploadDiag.setText("上传日志");
-                    styleButton(btnUploadDiag, false);
-                }
-                if (res.startsWith("OK:")) {
-                    String id = res.substring(3).trim();
-                    String msg = "日志已上传，编号 #" + id;
-                    if (txtDiagStatus != null) {
-                        txtDiagStatus.setText(msg);
-                        txtDiagStatus.setVisibility(View.VISIBLE);
-                    }
-                    Toast.makeText(MiniPanelActivity.this, msg, Toast.LENGTH_LONG).show();
-                } else {
-                    String err = res.substring(4).trim();
-                    if (err.isEmpty()) err = "请检查 Wi-Fi 连接";
-                    String msg = "上传失败：" + err;
-                    if (txtDiagStatus != null) {
-                        txtDiagStatus.setText(msg);
-                        txtDiagStatus.setVisibility(View.VISIBLE);
-                    }
-                    Toast.makeText(MiniPanelActivity.this, msg, Toast.LENGTH_LONG).show();
-                }
-                return;
-            }
-            if (diagPollAttempts >= 60) {
-                diagUploading = false;
-                if (btnUploadDiag != null) {
-                    btnUploadDiag.setText("上传日志");
-                    styleButton(btnUploadDiag, false);
-                }
-                String msg = "上传超时，请检查 Wi-Fi 后重试";
-                if (txtDiagStatus != null) {
-                    txtDiagStatus.setText(msg);
-                    txtDiagStatus.setVisibility(View.VISIBLE);
-                }
-                Toast.makeText(MiniPanelActivity.this, msg, Toast.LENGTH_LONG).show();
-                return;
-            }
-            handler.postDelayed(this, 1000L);
-        }
-    };
-
-    private final Runnable updatePollTask = new Runnable() {
-        @Override
-        public void run() {
-            if (isFinishing() || !updateChecking) return;
-            updatePollAttempts++;
-            String res = KfbBridge.readUpdateResult();
-            long mt = KfbBridge.getUpdateResultMtime();
-            boolean fresh = (res != null) && (mt > updateStartMtime || updatePollAttempts >= 2);
-            if (fresh && (res.startsWith("OK|") || res.startsWith("ERR|"))) {
-                updateChecking = false;
-                if (btnCheckUpdate != null) {
-                    btnCheckUpdate.setEnabled(true);
-                    btnCheckUpdate.setText("检查更新");
-                    styleButton(btnCheckUpdate, false);
-                }
-                String msg;
-                if (res.startsWith("OK|uptodate|")) {
-                    String ver = res.substring("OK|uptodate|".length()).trim();
-                    if (ver.isEmpty()) ver = miniBuild;
-                    msg = "已是最新版本 (" + ver + ")";
-                } else if (res.startsWith("OK|updated|")) {
-                    String ver = res.substring("OK|updated|".length()).trim();
-                    if (ver.isEmpty()) ver = miniBuild;
-                    miniBuild = ver;
-                    refreshUi();
-                    msg = "已更新至 " + ver + "，返回 Kindle 重新进入 Mini 即可生效";
-                } else if (res.startsWith("ERR|")) {
-                    String err = res.substring(4).trim();
-                    if (err.isEmpty()) err = "请检查 Wi-Fi 连接";
-                    msg = "更新失败：" + err;
-                } else {
-                    msg = "更新失败：返回格式异常";
-                }
-                if (txtDiagStatus != null) {
-                    txtDiagStatus.setText(msg);
-                    txtDiagStatus.setVisibility(View.VISIBLE);
-                }
-                Toast.makeText(MiniPanelActivity.this, msg, Toast.LENGTH_LONG).show();
-                return;
-            }
-            if (updatePollAttempts >= 150) {
-                updateChecking = false;
-                if (btnCheckUpdate != null) {
-                    btnCheckUpdate.setEnabled(true);
-                    btnCheckUpdate.setText("检查更新");
-                    styleButton(btnCheckUpdate, false);
-                }
-                String msg = "更新失败：检查更新超时，请检查 Wi-Fi 后重试";
-                if (txtDiagStatus != null) {
-                    txtDiagStatus.setText(msg);
-                    txtDiagStatus.setVisibility(View.VISIBLE);
-                }
-                Toast.makeText(MiniPanelActivity.this, msg, Toast.LENGTH_LONG).show();
-                return;
-            }
-            handler.postDelayed(this, 1000L);
-        }
-    };
-
-    private final Runnable cleanPollTask = new Runnable() {
-        @Override
-        public void run() {
-            if (isFinishing() || !cacheCleaning) return;
-            cleanPollAttempts++;
-            String res = KfbBridge.readCleanResult();
-            long mt = KfbBridge.getCleanResultMtime();
-            boolean fresh = (res != null) && (mt > cleanStartMtime || cleanPollAttempts >= 2);
-            if (fresh && (res.startsWith("OK|") || res.startsWith("ERR|"))) {
-                cacheCleaning = false;
-                if (btnCleanCache != null) {
-                    btnCleanCache.setEnabled(true);
-                    btnCleanCache.setText("清理缓存");
-                    styleButton(btnCleanCache, false);
-                }
-                String msg;
-                if (res.startsWith("OK|")) {
-                    String mb = res.substring(3).trim();
-                    if (mb.isEmpty()) mb = "0";
-                    msg = "已释放 " + mb + " MB 缓存（书架与登录不受影响）";
-                    requestFreshStatus();
-                } else {
-                    String err = res.substring(4).trim();
-                    if (err.isEmpty()) err = "清理失败";
-                    msg = "清理失败：" + err;
-                }
-                if (txtDiagStatus != null) {
-                    txtDiagStatus.setText(msg);
-                    txtDiagStatus.setVisibility(View.VISIBLE);
-                }
-                Toast.makeText(MiniPanelActivity.this, msg, Toast.LENGTH_LONG).show();
-                return;
-            }
-            if (cleanPollAttempts >= 30) {
-                cacheCleaning = false;
-                if (btnCleanCache != null) {
-                    btnCleanCache.setEnabled(true);
-                    btnCleanCache.setText("清理缓存");
-                    styleButton(btnCleanCache, false);
-                }
-                String msg = "清理超时，请稍后重试";
-                if (txtDiagStatus != null) {
-                    txtDiagStatus.setText(msg);
-                    txtDiagStatus.setVisibility(View.VISIBLE);
-                }
-                Toast.makeText(MiniPanelActivity.this, msg, Toast.LENGTH_LONG).show();
-                return;
-            }
-            handler.postDelayed(this, 500L);
-        }
-    };
+    private TextView btnBt;
+    private TextView btnClear;
+    private TextView btnFast;
+    private TextView btnInvert;
+    private TextView btnHud;
+    private TextView btnFont;
+    private TextView btnSaver;
+    private TextView btnOpt;
+    private LinearLayout appRow;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
         overridePendingTransition(0, 0);
+        Window w = getWindow();
+        if (w != null) {
+            w.setBackgroundDrawableResource(android.R.color.transparent);
+            w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+        }
+
+        FrameLayout backdrop = new FrameLayout(this);
+        backdrop.setBackgroundColor(Color.TRANSPARENT);
+        backdrop.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) { closePanel(); }
+        });
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(Color.WHITE);
+        cardBg.setStroke(FlatUi.dp(this, 2), Color.BLACK);
+        cardBg.setCornerRadius(0);
+        card.setBackground(cardBg);
+        int p = FlatUi.dp(this, 14);
+        card.setPadding(p, p, p, p);
+        card.setClickable(true);
+
+        // Header status
+        txtInfo = new TextView(this);
+        txtInfo.setTextColor(Color.BLACK);
+        txtInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        txtInfo.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(txtInfo);
+
+        // Row 0: Pure Flat E-Ink Backlight Progress Bar (NO 3D SeekBar!)
+        LinearLayout rLight = makeRow(10);
+        rLight.setGravity(Gravity.CENTER_VERTICAL);
+        TextView btnLightDn = FlatUi.makeBtn(this, "－", false);
+        btnLightDn.setPadding(FlatUi.dp(this, 14), FlatUi.dp(this, 8), FlatUi.dp(this, 14), FlatUi.dp(this, 8));
+        btnLightDn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setLight(Math.max(0, lightLevel - 2), true); }
+        });
+        rLight.addView(btnLightDn);
+
+        lightBar = new FlatUi.FlatProgressBar(this);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                0, FlatUi.dp(this, 36), 1.0f);
+        blp.leftMargin = FlatUi.dp(this, 6);
+        blp.rightMargin = FlatUi.dp(this, 6);
+        lightBar.setOnLevelChangeListener(new FlatUi.FlatProgressBar.OnLevelChangeListener() {
+            @Override public void onLevelChanged(int lv, boolean fromUser, boolean commit) {
+                if (fromUser) setLight(lv, commit);
+            }
+        });
+        rLight.addView(lightBar, blp);
+
+        TextView btnLightUp = FlatUi.makeBtn(this, "＋", false);
+        btnLightUp.setPadding(FlatUi.dp(this, 14), FlatUi.dp(this, 8), FlatUi.dp(this, 14), FlatUi.dp(this, 8));
+        btnLightUp.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setLight(Math.min(lightMax, lightLevel + 2), true); }
+        });
+        rLight.addView(btnLightUp);
+
+        btnLightToggle = FlatUi.makeBtn(this, "关灯", false);
+        btnLightToggle.setPadding(FlatUi.dp(this, 10), FlatUi.dp(this, 8), FlatUi.dp(this, 10), FlatUi.dp(this, 8));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tlp.leftMargin = FlatUi.dp(this, 6);
+        btnLightToggle.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setLight(lightLevel > 0 ? 0 : lightMax / 2, true); }
+        });
+        rLight.addView(btnLightToggle, tlp);
+        card.addView(rLight);
+
+        // Row 1: Home + Quick App Switcher
+        appRow = makeRow(10);
+        card.addView(appRow);
+
+        // Row 2: Refresh & Smooth mode
+        LinearLayout rMode = makeRow(10);
+        TextView btnFull = FlatUi.makeBtn(this, "清残影", false);
+        FlatUi.attachPressInvert(this, btnFull);
+        btnFull.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { KfbBridge.sendCmd("clear"); closePanel(); }
+        });
+        btnClear = FlatUi.makeBtn(this, "清晰", false);
+        btnClear.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setSmooth(2); }
+        });
+        btnFast = FlatUi.makeBtn(this, "极速", false);
+        btnFast.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setSmooth(1); }
+        });
+        btnInvert = FlatUi.makeBtn(this, "反色", false);
+        btnInvert.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                invertOn = !invertOn;
+                KfbBridge.sendCmd("invert");
+                refreshUi();
+            }
+        });
+        btnHud = FlatUi.makeBtn(this, "角标", false);
+        btnHud.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                hudOn = !hudOn;
+                CornerHud.setEnabled(MiniPanelActivity.this, hudOn);
+                KfbBridge.applySetting("HUD_CORNER", hudOn ? "1" : "0");
+                refreshUi();
+            }
+        });
+        addEqual(rMode, btnFull, btnClear, btnFast, btnInvert, btnHud);
+        card.addView(rMode);
+
+        // Row 3: Wi-Fi / (auto-detected BT) / Font / Wallpaper / AOT / Uninstall
+        LinearLayout rExtra = makeRow(10);
+        btnWifi = FlatUi.makeBtn(this, "Wi-Fi", false);
+        btnWifi.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                wifiOn = !wifiOn;
+                KfbBridge.sendCmd(wifiOn ? "wifi 1" : "wifi 0");
+                refreshUi();
+            }
+        });
+        btnBt = FlatUi.makeBtn(this, "蓝牙", false);
+        btnBt.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                btOn = !btOn;
+                KfbBridge.sendCmd(btOn ? "bt 1" : "bt 0");
+                refreshUi();
+            }
+        });
+        btnBt.setVisibility(View.GONE);
+        final Handler h = new Handler(Looper.getMainLooper());
+        btnFont = FlatUi.makeBtn(this, "字体", false);
+        btnFont.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                FlatUi.showFontDialog(MiniPanelActivity.this, systemFont, new Runnable() {
+                    @Override public void run() {
+                        h.postDelayed(new Runnable() {
+                            @Override public void run() { if (!isFinishing()) { loadState(); refreshUi(); } }
+                        }, 300L);
+                    }
+                });
+            }
+        });
+        btnSaver = FlatUi.makeBtn(this, "壁纸", false);
+        btnSaver.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                FlatUi.showWallpaperDialog(MiniPanelActivity.this, saverMode, saverTrans, saverOne, new Runnable() {
+                    @Override public void run() {
+                        h.postDelayed(new Runnable() {
+                            @Override public void run() { if (!isFinishing()) { loadState(); refreshUi(); } }
+                        }, 300L);
+                    }
+                });
+            }
+        });
+        btnOpt = FlatUi.makeBtn(this, "加速软件", false);
+        btnOpt.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (aotRunning) {
+                    FlatUi.showFlatConfirmDialog(MiniPanelActivity.this,
+                            "正在加速编译中",
+                            "后台正在将软件编译为本地机器码，请保持屏幕开启稍等 1–2 分钟，完成后此按钮会自动变为「已加速」。",
+                            "知道了", null, null);
+                } else if (aotDone) {
+                    FlatUi.showFlatConfirmDialog(MiniPanelActivity.this,
+                            "全部软件已完成加速",
+                            "当前已安装的所有软件都已编译为本地 ARM 机器码，无需重复点击。\n\n仅在以后新安装或升级软件 APK 后，才需要再次运行。",
+                            "知道了", null, null);
+                } else {
+                    FlatUi.showFlatConfirmDialog(MiniPanelActivity.this,
+                            "一次性预编译加速软件",
+                            "将已安装的全部软件（微信读书、EinkBro 等）一次性预编译为本地 ARM 机器码（约需 1–3 分钟，建议插电或高电量执行）。完成后按钮会变为「已加速」，无需重复点击。",
+                            "立即加速",
+                            new Runnable() {
+                                @Override public void run() {
+                                    KfbBridge.sendCmd("aotall");
+                                    closePanel();
+                                }
+                            },
+                            "取消");
+                }
+            }
+        });
+        TextView btnUninst = FlatUi.makeBtn(this, "卸载", false);
+        FlatUi.attachPressInvert(this, btnUninst);
+        btnUninst.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showUninstallDialog(); }
+        });
+        addEqual(rExtra, btnWifi, btnBt, btnFont, btnSaver, btnOpt, btnUninst);
+        card.addView(rExtra);
+
+        // Row 4: Return to Kindle (rests white, flashes black only while pressed)
+        LinearLayout rSys = makeRow(12);
+        TextView btnKindle = FlatUi.makeBtn(this, "返回 Kindle 书架", false);
+        FlatUi.attachPressInvert(this, btnKindle);
+        btnKindle.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { KfbBridge.sendCmd("exit"); closePanel(); }
+        });
+        addEqual(rSys, btnKindle);
+        card.addView(rSys);
+
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+        backdrop.addView(card, cp);
+        setContentView(backdrop);
+
+        KfbBridge.sendCmd("status");
         loadState();
-        setupWindow();
-        setContentView(buildUi());
         refreshUi();
-        requestFreshStatus();
     }
 
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        loadState();
+    private void loadState() {
+        Map<String, String> set = KfbBridge.readSettings();
+        Map<String, String> st = KfbBridge.readStatus(this);
+        systemFont = set.get("SYSTEM_FONT") != null ? set.get("SYSTEM_FONT").trim() : "";
+        saverMode = set.get("SAVER_MODE") != null && !set.get("SAVER_MODE").trim().isEmpty()
+                ? set.get("SAVER_MODE").trim() : "rotate";
+        saverTrans = !"0".equals(set.get("KFB_SAVER_TRANS"));
+        saverOne = set.get("SAVER_ONE") != null ? set.get("SAVER_ONE").trim() : "";
+        invertOn = "1".equals(set.get("KFB_INVERT"));
+        hudOn = !"0".equals(set.get("HUD_CORNER"));
+        userApps = KfbBridge.getInstalledUserApps(this);
+        smoothMode = parseInt(set.get("KFB_SMOOTH"), 2);
+        lightMax = Math.max(1, parseInt(st.get("lightmax"), 24));
+        lightLevel = Math.max(0, Math.min(lightMax, parseInt(st.get("light"), 0)));
+        wifiOn = "1".equals(st.get("wifi"));
+        hasBt = "1".equals(st.get("hasbt"));
+        btOn = "1".equals(st.get("bt"));
+        aotDone = "1".equals(st.get("aot_done"));
+        aotRunning = "1".equals(st.get("aot_running"));
+        String bat = st.get("battery");
+        String mem = st.get("memfree_mb");
+        String disk = st.get("diskfree_mb");
+        txtInfo.setText("控制面板  ·  电量 " + (bat != null ? bat : "?") + "%  ·  内存 "
+                + (mem != null ? mem : "?") + "MB  ·  空间 " + (disk != null ? disk : "?") + "MB");
+    }
+
+    private void refreshUi() {
+        lightBar.setMax(lightMax);
+        lightBar.setLevel(lightLevel);
+        btnLightToggle.setText(lightLevel > 0 ? "关灯" : "开灯");
+        FlatUi.styleBtn(this, btnLightToggle, lightLevel > 0);
+
+        appRow.removeAllViews();
+        List<TextView> btns = new ArrayList<TextView>();
+        TextView btnHome = FlatUi.makeBtn(this, "回到桌面", false);
+        FlatUi.attachPressInvert(this, btnHome);
+        btnHome.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Intent h = new Intent(MiniPanelActivity.this, KioskActivity.class);
+                h.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                startActivity(h);
+                closePanel();
+            }
+        });
+        btns.add(btnHome);
+        if (userApps != null) {
+            for (int i = 0; i < userApps.size() && btns.size() < 4; i++) {
+                final String pkg = userApps.get(i);
+                if (KfbBridge.PKG_VERAIME.equals(pkg)) continue;
+                TextView b = FlatUi.makeBtn(this, KfbBridge.getAppLabel(this, pkg), false);
+                FlatUi.attachPressInvert(this, b);
+                b.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        KfbBridge.sendCmd("launch " + pkg);
+                        closePanel();
+                    }
+                });
+                btns.add(b);
+            }
+        }
+        addEqual(appRow, btns.toArray(new TextView[btns.size()]));
+
+        FlatUi.styleBtn(this, btnClear, smoothMode == 2 || smoothMode == 3);
+        FlatUi.styleBtn(this, btnFast, smoothMode == 1 || smoothMode == 4);
+        FlatUi.styleBtn(this, btnInvert, invertOn);
+        btnHud.setText(hudOn ? "角标 开" : "角标 关");
+        FlatUi.styleBtn(this, btnHud, hudOn);
+        btnWifi.setText(wifiOn ? "Wi-Fi 开" : "Wi-Fi 关");
+        FlatUi.styleBtn(this, btnWifi, wifiOn);
+        btnBt.setVisibility(hasBt ? View.VISIBLE : View.GONE);
+        if (hasBt) {
+            btnBt.setText(btOn ? "蓝牙 开" : "蓝牙 关");
+            FlatUi.styleBtn(this, btnBt, btOn);
+        }
+        btnFont.setText(systemFont.isEmpty() ? "字体:默认" : "字体:自定");
+        FlatUi.styleBtn(this, btnFont, !systemFont.isEmpty());
+        if ("kindle".equals(saverMode)) btnSaver.setText("壁纸:原生");
+        else if ("one".equals(saverMode)) btnSaver.setText("壁纸:单张");
+        else btnSaver.setText("壁纸:轮换");
+        FlatUi.styleBtn(this, btnSaver, !"kindle".equals(saverMode));
+        btnOpt.setText(aotRunning ? "加速中..." : (aotDone ? "已加速" : "加速软件"));
+        FlatUi.styleBtn(this, btnOpt, aotDone || aotRunning);
+    }
+
+    private void showUninstallDialog() {
+        if (userApps == null || userApps.isEmpty()) return;
+        final String[] pkgs = userApps.toArray(new String[userApps.size()]);
+        final String[] labels = new String[pkgs.length];
+        for (int i = 0; i < pkgs.length; i++) {
+            labels[i] = KfbBridge.getAppLabel(this, pkgs[i]) + " (" + pkgs[i] + ")";
+        }
+        FlatUi.showFlatListDialog(this, "选择要卸载的应用", labels, -1, new FlatUi.OnItemPickListener() {
+            @Override
+            public void onPick(int which) {
+                KfbBridge.sendCmd("uninstallapp " + pkgs[which]);
+                closePanel();
+            }
+        });
+    }
+
+    private void setSmooth(int m) {
+        smoothMode = m;
+        KfbBridge.applySetting("KFB_SMOOTH", String.valueOf(m));
         refreshUi();
-        requestFreshStatus();
     }
 
-    @Override
-    protected void onResume() {
-        super.onResume();
-        requestFreshStatus();
-    }
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        handler.removeCallbacks(statusRefreshTask);
-        handler.removeCallbacks(diagPollTask);
-        handler.removeCallbacks(updatePollTask);
-        handler.removeCallbacks(cleanPollTask);
-    }
-
-    @Override
-    public void onBackPressed() {
-        closePanel();
-    }
-
-    @Override
-    public void finish() {
-        handler.removeCallbacks(statusRefreshTask);
-        handler.removeCallbacks(diagPollTask);
-        handler.removeCallbacks(updatePollTask);
-        handler.removeCallbacks(cleanPollTask);
-        super.finish();
-        overridePendingTransition(0, 0);
+    private void setLight(int lv, boolean commit) {
+        lightLevel = Math.max(0, Math.min(lightMax, lv));
+        lightBar.setLevel(lightLevel);
+        btnLightToggle.setText(lightLevel > 0 ? "关灯" : "开灯");
+        FlatUi.styleBtn(this, btnLightToggle, lightLevel > 0);
+        long now = System.currentTimeMillis();
+        if (commit || now - lastLightSendMs >= 120L) {
+            lastLightSendMs = now;
+            KfbBridge.sendCmd("light " + lightLevel);
+        }
     }
 
     private void closePanel() {
-        handler.removeCallbacks(statusRefreshTask);
-        handler.removeCallbacks(diagPollTask);
-        handler.removeCallbacks(updatePollTask);
-        handler.removeCallbacks(cleanPollTask);
         try {
-            finishAndRemoveTask();
+            if (isTaskRoot()) {
+                finishAndRemoveTask();
+            } else {
+                finish();
+            }
         } catch (Throwable ignored) {
             finish();
         }
         overridePendingTransition(0, 0);
     }
 
-    private void requestFreshStatus() {
-        KfbBridge.sendCmd("status");
-        handler.removeCallbacks(statusRefreshTask);
-        handler.postDelayed(statusRefreshTask, 300L);
-        handler.postDelayed(statusRefreshTask, 900L);
-    }
-
-    private void setupWindow() {
-        Window w = getWindow();
-        if (w != null) {
-            w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
-        }
-    }
-
-    private void loadState() {
-        long now = SystemClock.uptimeMillis();
-        Map<String, String> s = KfbBridge.readSettings();
-        Map<String, String> st = KfbBridge.readStatus(this);
-        singleApp = KfbBridge.getSingleApp(s);
-        if (now - lastModeSetAt > USER_EDIT_GUARD_MS) {
-            smoothMode = parseInt(s.get("KFB_SMOOTH"), 2);
-        }
-        if (now - lastContrastSetAt > USER_EDIT_GUARD_MS) {
-            contrast = clampContrast(parseFloat(s.get("KFB_CONTRAST"), 1.3f));
-        }
-        if (now - lastInvertSetAt > USER_EDIT_GUARD_MS) {
-            String invVal = s.get("KFB_INVERT");
-            if (invVal == null) invVal = st.get("invert");
-            invertOn = "1".equals(invVal);
-        }
-        if (now - lastFlashSetAt > USER_EDIT_GUARD_MS) {
-            flashPages = Math.max(0, parseInt(s.get("KFB_FLASH"), 8));
-        }
-        if (now - lastRotateSetAt > USER_EDIT_GUARD_MS) {
-            int rd = parseInt(s.get("KFB_ROTATE"), 0);
-            rotateDeg = (rd == 90 || rd == 180 || rd == 270) ? rd : 0;
-        }
-        accelHw = "1".equals(s.get("ACCEL_HW"));
-        autoRotate = !"0".equals(s.get("KFB_AUTO_ROTATE"));
-        pageKeysHw = "1".equals(s.get("PAGE_KEYS_HW"));
-        if (now - lastPageKeysSwapSetAt > USER_EDIT_GUARD_MS) {
-            pageKeysSwap = "1".equals(s.get("PAGE_KEYS_SWAP"));
-        }
-        if (now - lastAnimSetAt > USER_EDIT_GUARD_MS) {
-            animOn = parseInt(s.get("KFB_ANIM_MODE"), 0) != 0;
-        }
-        if (now - lastWifiSetAt > USER_EDIT_GUARD_MS) {
-            wifiOn = "1".equals(st.get("wifi"));
-        }
-        if (now - lastDirectBootSetAt > USER_EDIT_GUARD_MS) {
-            directBoot = "1".equals(st.get("directboot"));
-        }
-
-        int parsedBat = parseInt(st.get("battery"), -1);
-        if (parsedBat >= 0 && parsedBat <= 100) {
-            batteryPct = parsedBat;
-            batteryCharging = "1".equals(st.get("charging"));
-        }
-
-        hasLight = !"0".equals(st.get("haslight"));
-        int parsedMax = parseInt(st.get("lightmax"), 24);
-        lightMax = (parsedMax > 0 && parsedMax <= 100) ? parsedMax : 24;
-        if (now - lastLightSetAt > USER_EDIT_GUARD_MS && st.containsKey("light")) {
-            lightLevel = clampRange(parseInt(st.get("light"), lightLevel), 0, lightMax);
-        }
-
-        hasWarmth = "1".equals(st.get("haswarmth"));
-        if (now - lastWarmthSetAt > USER_EDIT_GUARD_MS && st.containsKey("warmth")) {
-            warmthLevel = clampRange(parseInt(st.get("warmth"), warmthLevel), 0, lightMax);
-        }
-
-        String mb = st.get("minibuild");
-        if (mb != null && !mb.trim().isEmpty()) {
-            miniBuild = mb.trim();
-        }
-        String mf = st.get("memfree_mb");
-        if (mf == null) mf = st.get("memavail_mb");
-        memFreeMb = parseInt(mf, memFreeMb);
-        diskFreeMb = parseInt(st.get("diskfree_mb"), diskFreeMb);
-        String tb = st.get("turbo");
-        if (tb != null) {
-            turboOn = !"0".equals(tb.trim());
-        }
-    }
-
-    private View buildUi() {
-        FrameLayout backdrop = new FrameLayout(this);
-        backdrop.setBackgroundColor(Color.TRANSPARENT);
-        backdrop.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                closePanel();
-            }
-        });
-
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setClickable(true);
-        GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(Color.WHITE);
-        cardBg.setStroke(dp(2), Color.BLACK);
-        card.setBackground(cardBg);
-        int pad = dp(10);
-        card.setPadding(pad, pad, pad, pad);
-
-        // Header row: title + battery + FULL refresh + close
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-
-        LinearLayout titleBox = new LinearLayout(this);
-        titleBox.setOrientation(LinearLayout.VERTICAL);
-
-        txtTitle = new TextView(this);
-        txtTitle.setText("VeraDroid Mini " + miniBuild);
-        txtTitle.setTextColor(Color.BLACK);
-        txtTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        txtTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        titleBox.addView(txtTitle);
-
-        txtBattery = new TextView(this);
-        txtBattery.setTextColor(Color.BLACK);
-        txtBattery.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        txtBattery.setTypeface(Typeface.DEFAULT_BOLD);
-        titleBox.addView(txtBattery);
-
-        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        header.addView(titleBox, titleLp);
-
-        TextView btnFull = makeButton("全刷清残影", false);
-        btnFull.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                KfbBridge.sendCmd("clear");
-                closePanel();
-            }
-        });
-        header.addView(btnFull);
-
-        TextView btnClose = makeButton("关闭", false);
-        btnClose.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                closePanel();
-            }
-        });
-        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        closeLp.leftMargin = dp(8);
-        header.addView(btnClose, closeLp);
-        card.addView(header);
-
-        txtTurboStatus = new TextView(this);
-        txtTurboStatus.setTextColor(Color.BLACK);
-        txtTurboStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        txtTurboStatus.setMaxLines(2);
-        LinearLayout.LayoutParams turboLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        turboLp.topMargin = dp(4);
-        card.addView(txtTurboStatus, turboLp);
-
-        // Row 0: Backlight (frontlight) control
-        LinearLayout lightContainer = makeRow(dp(10));
-        lightRow = lightContainer;
-        TextView btnLightMinus = makeCompactButton("背光 -");
-        btnLightMinus.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                stepLight(-1);
-            }
-        });
-        lightContainer.addView(btnLightMinus);
-
-        LinearLayout lightMid = new LinearLayout(this);
-        lightMid.setOrientation(LinearLayout.VERTICAL);
-        lightMid.setGravity(Gravity.CENTER_HORIZONTAL);
-        txtLight = new TextView(this);
-        txtLight.setGravity(Gravity.CENTER);
-        txtLight.setTextColor(Color.BLACK);
-        txtLight.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        txtLight.setTypeface(Typeface.DEFAULT_BOLD);
-        lightMid.addView(txtLight);
-
-        seekLight = new SeekBar(this);
-        seekLight.setMax(lightMax);
-        seekLight.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                if (updatingSeekBars || !fromUser) return;
-                lightLevel = clampRange(progress, 0, lightMax);
-                txtLight.setText(formatLightText(lightLevel, lightMax));
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {}
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-                if (updatingSeekBars) return;
-                setLightLevel(seekBar.getProgress());
-            }
-        });
-        lightMid.addView(seekLight, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams midLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        midLp.leftMargin = dp(8);
-        midLp.rightMargin = dp(8);
-        lightContainer.addView(lightMid, midLp);
-
-        TextView btnLightPlus = makeCompactButton("背光 +");
-        btnLightPlus.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                stepLight(1);
-            }
-        });
-        lightContainer.addView(btnLightPlus);
-        card.addView(lightContainer);
-
-        // Optional Row 0b: Warmth control (only shown when hardware supports it)
-        LinearLayout warmthContainer = makeRow(dp(8));
-        warmthRow = warmthContainer;
-        TextView btnWarmMinus = makeCompactButton("暖光 -");
-        btnWarmMinus.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                stepWarmth(-1);
-            }
-        });
-        warmthContainer.addView(btnWarmMinus);
-
-        LinearLayout warmthMid = new LinearLayout(this);
-        warmthMid.setOrientation(LinearLayout.VERTICAL);
-        warmthMid.setGravity(Gravity.CENTER_HORIZONTAL);
-        txtWarmth = new TextView(this);
-        txtWarmth.setGravity(Gravity.CENTER);
-        txtWarmth.setTextColor(Color.BLACK);
-        txtWarmth.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        txtWarmth.setTypeface(Typeface.DEFAULT_BOLD);
-        warmthMid.addView(txtWarmth);
-
-        seekWarmth = new SeekBar(this);
-        seekWarmth.setMax(lightMax);
-        seekWarmth.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                if (updatingSeekBars || !fromUser) return;
-                warmthLevel = clampRange(progress, 0, lightMax);
-                txtWarmth.setText(formatWarmthText(warmthLevel, lightMax));
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {}
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-                if (updatingSeekBars) return;
-                setWarmthLevel(seekBar.getProgress());
-            }
-        });
-        warmthMid.addView(seekWarmth, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams wMidLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        wMidLp.leftMargin = dp(8);
-        wMidLp.rightMargin = dp(8);
-        warmthContainer.addView(warmthMid, wMidLp);
-
-        TextView btnWarmPlus = makeCompactButton("暖光 +");
-        btnWarmPlus.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                stepWarmth(1);
-            }
-        });
-        warmthContainer.addView(btnWarmPlus);
-        card.addView(warmthContainer);
-
-        // Row 1: Refresh mode (清晰 / 均衡 / 极速)
-        LinearLayout modeRow = makeRow(dp(10));
-        btnClearMode = makeFlexButton("清晰", modeRow, 0);
-        btnBalancedMode = makeFlexButton("均衡", modeRow, dp(8));
-        btnFastMode = makeFlexButton("极速", modeRow, dp(8));
-
-        btnClearMode.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                setSmoothMode(3);
-            }
-        });
-        btnBalancedMode.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                setSmoothMode(2);
-            }
-        });
-        btnFastMode.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                setSmoothMode(4);
-            }
-        });
-        card.addView(modeRow);
-
-        // Row 2: Contrast - / value / +
-        LinearLayout contrastRow = makeRow(dp(8));
-        TextView btnMinus = makeFlexButton("对比度 -", contrastRow, 0);
-        txtContrast = new TextView(this);
-        txtContrast.setGravity(Gravity.CENTER);
-        txtContrast.setTextColor(Color.BLACK);
-        txtContrast.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        txtContrast.setTypeface(Typeface.DEFAULT_BOLD);
-        LinearLayout.LayoutParams valLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        valLp.leftMargin = dp(8);
-        contrastRow.addView(txtContrast, valLp);
-        TextView btnPlus = makeFlexButton("对比度 +", contrastRow, dp(8));
-
-        btnMinus.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                stepContrast(-0.1f);
-            }
-        });
-        btnPlus.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                stepContrast(0.1f);
-            }
-        });
-        card.addView(contrastRow);
-
-        // Row 2b: Night Mode Invert + Auto Full-Refresh Pages + Screen Rotation
-        LinearLayout displayRow = makeRow(dp(8));
-        btnInvert = makeFlexButton("反色夜间：关", displayRow, 0);
-        btnInvert.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                toggleInvert();
-            }
-        });
-        btnAutoFlash = makeFlexButton("自动全刷：关闭", displayRow, dp(8));
-        btnAutoFlash.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                cycleAutoFlash();
-            }
-        });
-        btnRotate = makeFlexButton("方向：竖屏", displayRow, dp(8));
-        btnRotate.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                cycleRotate();
-            }
-        });
-        card.addView(displayRow);
-
-        // Row 3: Wi-Fi + Direct-Boot + Auto-Rotate (if ACCEL_HW=1)
-        LinearLayout toggleRow = makeRow(dp(8));
-        btnWifi = makeFlexButton("Wi-Fi", toggleRow, 0);
-        btnWifi.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                lastWifiSetAt = SystemClock.uptimeMillis();
-                wifiOn = !wifiOn;
-                KfbBridge.sendCmd(wifiOn ? "wifi 1" : "wifi 0");
-                refreshUi();
-            }
-        });
-        btnDirectBoot = makeFlexButton("开机直进：关", toggleRow, dp(8));
-        btnDirectBoot.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                lastDirectBootSetAt = SystemClock.uptimeMillis();
-                directBoot = !directBoot;
-                KfbBridge.sendCmd(directBoot ? "directboot 1" : "directboot 0");
-                refreshUi();
-                handler.removeCallbacks(statusRefreshTask);
-                handler.postDelayed(statusRefreshTask, 800L);
-            }
-        });
-        if (accelHw) {
-            btnAutoRotate = makeFlexButton("重力：开", toggleRow, dp(8));
-            btnAutoRotate.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    autoRotate = !autoRotate;
-                    KfbBridge.applySetting("KFB_AUTO_ROTATE", autoRotate ? "1" : "0");
-                    refreshUi();
-                }
-            });
-        }
-        card.addView(toggleRow);
-
-        // Row 3b: Page-Turn Animation + Physical Page-Key Swap (for KO3/KO2/KV)
-        LinearLayout extraRow = makeRow(dp(8));
-        btnAnim = makeFlexButton("翻页动画：关", extraRow, 0);
-        btnAnim.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                animOn = !animOn;
-                lastAnimSetAt = SystemClock.uptimeMillis();
-                KfbBridge.applySetting("KFB_ANIM_MODE", animOn ? "1" : "0");
-                refreshUi();
-            }
-        });
-        if (pageKeysHw) {
-            btnPageKeysSwap = makeFlexButton("翻页键：默认", extraRow, dp(8));
-            btnPageKeysSwap.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    pageKeysSwap = !pageKeysSwap;
-                    lastPageKeysSwapSetAt = SystemClock.uptimeMillis();
-                    KfbBridge.applySetting("PAGE_KEYS_SWAP", pageKeysSwap ? "1" : "0");
-                    refreshUi();
-                }
-            });
-        }
-        card.addView(extraRow);
-
-        // Row 4: Reopen Reading App + Return to Kindle Bookshelf
-        LinearLayout actionRow = makeRow(dp(8));
-        TextView btnReopen = makeFlexButton("重新打开阅读应用", actionRow, 0);
-        btnReopen.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                Intent launch = getPackageManager().getLaunchIntentForPackage(singleApp);
-                if (launch != null) {
-                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
-                    startActivity(launch);
-                }
-                closePanel();
-            }
-        });
-        TextView btnExit = makeFlexButton("返回原生 Kindle", actionRow, dp(8));
-        styleButton(btnExit, true);
-        btnExit.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                KfbBridge.sendCmd("exit");
-                closePanel();
-            }
-        });
-        card.addView(actionRow);
-
-        // Row 5: One-Click Diagnostic Log Upload + Online Update Check + Cache Clean
-        LinearLayout diagRow = makeRow(dp(8));
-        btnUploadDiag = makeFlexButton("上传日志", diagRow, 0);
-        btnUploadDiag.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startDiagUpload();
-            }
-        });
-        btnCheckUpdate = makeFlexButton("检查更新", diagRow, dp(8));
-        btnCheckUpdate.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startUpdateCheck();
-            }
-        });
-        btnCleanCache = makeFlexButton("清理缓存", diagRow, dp(8));
-        btnCleanCache.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startCleanCache();
-            }
-        });
-        card.addView(diagRow);
-
-        txtDiagStatus = new TextView(this);
-        txtDiagStatus.setGravity(Gravity.CENTER);
-        txtDiagStatus.setTextColor(Color.BLACK);
-        txtDiagStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        txtDiagStatus.setVisibility(View.GONE);
-        LinearLayout.LayoutParams diagStatusLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        diagStatusLp.topMargin = dp(6);
-        card.addView(txtDiagStatus, diagStatusLp);
-
-        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-        cardLp.gravity = Gravity.TOP;
-        cardLp.leftMargin = dp(8);
-        cardLp.rightMargin = dp(8);
-        cardLp.topMargin = dp(8);
-        backdrop.addView(card, cardLp);
-        return backdrop;
-    }
-
-    private void stepLight(int delta) {
-        setLightLevel(lightLevel + delta);
-    }
-
-    private void setLightLevel(int val) {
-        lightLevel = clampRange(val, 0, lightMax);
-        lastLightSetAt = SystemClock.uptimeMillis();
-        KfbBridge.sendCmd("light " + lightLevel);
-        refreshUi();
-    }
-
-    private void stepWarmth(int delta) {
-        setWarmthLevel(warmthLevel + delta);
-    }
-
-    private void setWarmthLevel(int val) {
-        warmthLevel = clampRange(val, 0, lightMax);
-        lastWarmthSetAt = SystemClock.uptimeMillis();
-        KfbBridge.sendCmd("warmth " + warmthLevel);
-        refreshUi();
-    }
-
-    private void setSmoothMode(int mode) {
-        smoothMode = mode;
-        lastModeSetAt = SystemClock.uptimeMillis();
-        KfbBridge.applySetting("KFB_SMOOTH", String.valueOf(mode));
-        refreshUi();
-    }
-
-    private void stepContrast(float delta) {
-        contrast = clampContrast(Math.round((contrast + delta) * 10f) / 10f);
-        lastContrastSetAt = SystemClock.uptimeMillis();
-        KfbBridge.applySetting("KFB_CONTRAST", String.format(Locale.US, "%.1f", contrast));
-        refreshUi();
-    }
-
-    private void toggleInvert() {
-        invertOn = !invertOn;
-        lastInvertSetAt = SystemClock.uptimeMillis();
-        KfbBridge.applySetting("KFB_INVERT", invertOn ? "1" : "0");
-        refreshUi();
-    }
-
-    private void cycleAutoFlash() {
-        int next = FLASH_PRESETS[0];
-        for (int preset : FLASH_PRESETS) {
-            if (preset > flashPages) {
-                next = preset;
-                break;
-            }
-        }
-        flashPages = next;
-        lastFlashSetAt = SystemClock.uptimeMillis();
-        KfbBridge.applySetting("KFB_FLASH", String.valueOf(flashPages));
-        refreshUi();
-    }
-
-    private void cycleRotate() {
-        final int prev = rotateDeg;
-        int nextVal = ROTATE_PRESETS[0];
-        for (int i = 0; i < ROTATE_PRESETS.length; i++) {
-            if (ROTATE_PRESETS[i] == prev) {
-                nextVal = ROTATE_PRESETS[(i + 1) % ROTATE_PRESETS.length];
-                break;
-            }
-        }
-        final int next = nextVal;
-        final boolean axisChanged = ((prev % 180) != (next % 180));
-        final String label = formatRotateName(next);
-        if (axisChanged) {
-            new AlertDialog.Builder(this)
-                    .setTitle("切换屏幕方向")
-                    .setMessage("切换为「" + label + "」将重启 Mini（防误触确认），确定继续吗？")
-                    .setNegativeButton("取消", null)
-                    .setPositiveButton("确认切换", new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface dialog, int which) {
-                            applyRotate(next, true, label);
-                        }
-                    })
-                    .show();
-        } else {
-            applyRotate(next, false, label);
-        }
-    }
-
-    private void applyRotate(int next, boolean axisChanged, String label) {
-        rotateDeg = next;
-        lastRotateSetAt = SystemClock.uptimeMillis();
-        KfbBridge.applySetting("KFB_ROTATE", String.valueOf(rotateDeg));
-        refreshUi();
-        String msg = axisChanged
-                ? ("正在切换为" + label + "并重启 Mini...")
-                : ("已切换为" + label + "（即时生效）");
-        if (txtDiagStatus != null) {
-            txtDiagStatus.setText(msg);
-            txtDiagStatus.setVisibility(View.VISIBLE);
-        }
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
-    }
-
-    private void startDiagUpload() {
-        if (diagUploading) return;
-        diagUploading = true;
-        diagStartMtime = KfbBridge.getDiagResultMtime();
-        diagPollAttempts = 0;
-        if (btnUploadDiag != null) {
-            btnUploadDiag.setText("正在上传日志...");
-            styleButton(btnUploadDiag, true);
-        }
-        if (txtDiagStatus != null) {
-            txtDiagStatus.setText("正在打包并上传诊断日志，请稍候...");
-            txtDiagStatus.setVisibility(View.VISIBLE);
-        }
-        KfbBridge.sendCmd("diag");
-        handler.removeCallbacks(diagPollTask);
-        handler.postDelayed(diagPollTask, 1200L);
-    }
-
-    private void startUpdateCheck() {
-        if (updateChecking) return;
-        updateChecking = true;
-        updateStartMtime = KfbBridge.getUpdateResultMtime();
-        updatePollAttempts = 0;
-        if (btnCheckUpdate != null) {
-            btnCheckUpdate.setEnabled(false);
-            btnCheckUpdate.setText("正在检查更新...");
-            styleButton(btnCheckUpdate, true);
-        }
-        if (txtDiagStatus != null) {
-            txtDiagStatus.setText("正在连接更新服务器，请稍候...");
-            txtDiagStatus.setVisibility(View.VISIBLE);
-        }
-        KfbBridge.sendCmd("mini-update");
-        handler.removeCallbacks(updatePollTask);
-        handler.postDelayed(updatePollTask, 1000L);
-    }
-
-    private void startCleanCache() {
-        if (cacheCleaning) return;
-        cacheCleaning = true;
-        cleanStartMtime = KfbBridge.getCleanResultMtime();
-        cleanPollAttempts = 0;
-        if (btnCleanCache != null) {
-            btnCleanCache.setEnabled(false);
-            btnCleanCache.setText("正在清理...");
-            styleButton(btnCleanCache, true);
-        }
-        if (txtDiagStatus != null) {
-            txtDiagStatus.setText("正在清理微信读书缓存（书架与登录不受影响）...");
-            txtDiagStatus.setVisibility(View.VISIBLE);
-        }
-        KfbBridge.sendCmd("mini-clean-cache");
-        handler.removeCallbacks(cleanPollTask);
-        handler.postDelayed(cleanPollTask, 500L);
-    }
-
-    private void refreshUi() {
-        if (txtTitle != null) {
-            txtTitle.setText("VeraDroid Mini " + miniBuild + (turboOn ? " Turbo" : ""));
-        }
-        if (txtTurboStatus != null) {
-            String memStr = (memFreeMb >= 0) ? String.valueOf(memFreeMb) : "--";
-            String diskStr = (diskFreeMb >= 0) ? String.valueOf(diskFreeMb) : "--";
-            txtTurboStatus.setText("VeraDroid Mini " + miniBuild + (turboOn ? " Turbo" : "")
-                    + " · 可用内存 " + memStr + " MB · 剩余空间 " + diskStr + " MB");
-        }
-        String timeStr = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
-        if (batteryPct >= 0) {
-            txtBattery.setText(String.format(Locale.US, batteryCharging ? "%s · 充电中 %d%%" : "%s · 电量 %d%%", timeStr, batteryPct));
-        } else {
-            txtBattery.setText(timeStr + " · 电量 --%");
-        }
-
-        updatingSeekBars = true;
-        try {
-            lightRow.setVisibility(hasLight ? View.VISIBLE : View.GONE);
-            if (seekLight.getMax() != lightMax) seekLight.setMax(lightMax);
-            seekLight.setProgress(lightLevel);
-            txtLight.setText(formatLightText(lightLevel, lightMax));
-
-            warmthRow.setVisibility(hasWarmth ? View.VISIBLE : View.GONE);
-            if (seekWarmth.getMax() != lightMax) seekWarmth.setMax(lightMax);
-            seekWarmth.setProgress(warmthLevel);
-            txtWarmth.setText(formatWarmthText(warmthLevel, lightMax));
-        } finally {
-            updatingSeekBars = false;
-        }
-
-        styleButton(btnClearMode, smoothMode == 3);
-        styleButton(btnBalancedMode, smoothMode == 2);
-        styleButton(btnFastMode, smoothMode == 4 || smoothMode == 1);
-        txtContrast.setText(String.format(Locale.US, "对比度 %.1f", contrast));
-        if (btnInvert != null) {
-            btnInvert.setText(invertOn ? "反色：开" : "反色：关");
-            styleButton(btnInvert, invertOn);
-        }
-        if (btnAutoFlash != null) {
-            btnAutoFlash.setText(formatFlashText(flashPages));
-            styleButton(btnAutoFlash, flashPages > 0);
-        }
-        if (btnRotate != null) {
-            btnRotate.setText("方向：" + formatRotateName(rotateDeg));
-            styleButton(btnRotate, rotateDeg != 0);
-        }
-        btnWifi.setText(wifiOn ? "Wi-Fi：开" : "Wi-Fi：关");
-        styleButton(btnWifi, wifiOn);
-        if (btnDirectBoot != null) {
-            btnDirectBoot.setText(directBoot ? "直进：开" : "直进：关");
-            styleButton(btnDirectBoot, directBoot);
-        }
-        if (btnAutoRotate != null) {
-            btnAutoRotate.setText(autoRotate ? "重力：开" : "重力：关");
-            styleButton(btnAutoRotate, autoRotate);
-        }
-        if (btnAnim != null) {
-            btnAnim.setText(animOn ? "翻页动画：开" : "翻页动画：关");
-            styleButton(btnAnim, animOn);
-        }
-        if (btnPageKeysSwap != null) {
-            btnPageKeysSwap.setText(pageKeysSwap ? "翻页键：对调" : "翻页键：默认");
-            styleButton(btnPageKeysSwap, pageKeysSwap);
-        }
-    }
-
-    private static String formatLightText(int level, int max) {
-        if (level <= 0) return String.format(Locale.US, "背光 关闭 (0/%d)", max);
-        return String.format(Locale.US, "背光 %d/%d", level, max);
-    }
-
-    private static String formatWarmthText(int level, int max) {
-        return String.format(Locale.US, "暖光 %d/%d", level, max);
-    }
-
-    private static String formatFlashText(int pages) {
-        if (pages <= 0) return "全刷：关";
-        return "全刷：" + pages + "页";
-    }
-
-    private static String formatRotateName(int deg) {
-        switch (deg) {
-            case 90: return "横屏";
-            case 180: return "倒置";
-            case 270: return "反横";
-            default: return "竖屏";
-        }
-    }
-
-    private LinearLayout makeRow(int topMargin) {
+    private LinearLayout makeRow(int topMarginDp) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = topMargin;
+        lp.topMargin = FlatUi.dp(this, topMarginDp);
         row.setLayoutParams(lp);
         return row;
     }
 
-    private TextView makeFlexButton(String text, LinearLayout parent, int leftMargin) {
-        TextView tv = makeButton(text, false);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        lp.leftMargin = leftMargin;
-        parent.addView(tv, lp);
-        return tv;
+    private void addEqual(LinearLayout row, TextView... views) {
+        for (int i = 0; i < views.length; i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+            if (i > 0) lp.leftMargin = FlatUi.dp(this, 6);
+            row.addView(views[i], lp);
+        }
     }
 
-    private TextView makeCompactButton(String text) {
-        TextView tv = makeButton(text, false);
-        tv.setPadding(dp(12), dp(8), dp(12), dp(8));
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        return tv;
-    }
-
-    private TextView makeButton(String text, boolean active) {
-        TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setGravity(Gravity.CENTER);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setSingleLine(true);
-        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        tv.setPadding(dp(4), dp(8), dp(4), dp(8));
-        styleButton(tv, active);
-        return tv;
-    }
-
-    private void styleButton(TextView tv, boolean active) {
-        tv.setTextColor(active ? Color.WHITE : Color.BLACK);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(active ? Color.BLACK : Color.WHITE);
-        bg.setStroke(dp(2), Color.BLACK);
-        bg.setCornerRadius(dp(4));
-        tv.setBackground(bg);
-    }
-
-    private int dp(int v) {
-        return Math.round(v * getResources().getDisplayMetrics().density);
-    }
-
-    private static int parseInt(String s, int fallback) {
-        if (s == null) return fallback;
-        try { return Integer.parseInt(s.trim()); } catch (Exception e) { return fallback; }
-    }
-
-    private static float parseFloat(String s, float fallback) {
-        if (s == null) return fallback;
-        try { return Float.parseFloat(s.trim()); } catch (Exception e) { return fallback; }
-    }
-
-    private static int clampRange(int v, int lo, int hi) {
-        if (v < lo) return lo;
-        if (v > hi) return hi;
-        return v;
-    }
-
-    private static float clampContrast(float v) {
-        if (v < 1.0f) return 1.0f;
-        if (v > 2.5f) return 2.5f;
-        return v;
+    private int parseInt(String s, int def) {
+        if (s == null) return def;
+        try { return Integer.parseInt(s.trim()); } catch (Exception e) { return def; }
     }
 }

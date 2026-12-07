@@ -84,7 +84,8 @@
              if (!disableNonCoreServices) {
 @@ -900,7 +912,7 @@
  
-             mSystemServiceManager.startService(DeviceStorageMonitorService.class);
+-            mSystemServiceManager.startService(DeviceStorageMonitorService.class);
++            if (!isMini) mSystemServiceManager.startService(DeviceStorageMonitorService.class);
  
 -            if (!disableLocation) {
 +            if (!disableLocation && !isMini) {
@@ -102,7 +103,8 @@
                      mSystemServiceManager.startService(SEARCH_MANAGER_SERVICE_CLASS);
 @@ -932,7 +944,7 @@
  
-             mSystemServiceManager.startService(DropBoxManagerService.class);
+-            mSystemServiceManager.startService(DropBoxManagerService.class);
++            if (!isMini) mSystemServiceManager.startService(DropBoxManagerService.class);
  
 -            if (!disableNonCoreServices && context.getResources().getBoolean(
 +            if (!disableNonCoreServices && !isMini && context.getResources().getBoolean(
@@ -182,7 +184,8 @@
  
              mSystemServiceManager.startService(JobSchedulerService.class);
 @@ -1011,16 +1027,16 @@
-             mSystemServiceManager.startService(SoundTriggerService.class);
+-            mSystemServiceManager.startService(SoundTriggerService.class);
++            if (!isMini) mSystemServiceManager.startService(SoundTriggerService.class);
  
              if (!disableNonCoreServices) {
 -                if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_BACKUP)) {
@@ -203,7 +206,8 @@
                  }
  
 @@ -1032,15 +1048,17 @@
-                 mSystemServiceManager.startService(ContextHubSystemService.class);
+-                mSystemServiceManager.startService(ContextHubSystemService.class);
++                if (!isMini) mSystemServiceManager.startService(ContextHubSystemService.class);
              }
  
 -            traceBeginAndSlog("StartDiskStatsService");
@@ -255,7 +259,8 @@
                  try {
                      CertBlacklister blacklister = new CertBlacklister(context);
 @@ -1090,7 +1110,7 @@
-                 mSystemServiceManager.startService(EmergencyAffordanceService.class);
+-                mSystemServiceManager.startService(EmergencyAffordanceService.class);
++                if (!isMini) mSystemServiceManager.startService(EmergencyAffordanceService.class);
              }
  
 -            if (!disableNonCoreServices) {

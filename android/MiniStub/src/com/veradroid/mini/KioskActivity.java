@@ -2,27 +2,64 @@ package com.veradroid.mini;
 
 import android.app.Activity;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.UserManager;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
+/**
+ * Ultra-Light Flat Minimalist E-Ink Desktop (HOME Launcher).
+ * Displays installed APKs (WeRead, EinkBro, VeraIME, etc.) as razor-flat monochrome tiles,
+ * plus a pure flat backlight progress bar and quick utility bar. Zero 3D/shadow/gradient bloat.
+ */
 public class KioskActivity extends Activity {
+    private static final File INSTALLING_FLAG = new File("/dev/kfb/ctl/installing.apk");
+    private static final File STAGING_APK = new File("/data/local/tmp/vdinst.apk");
+
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private BroadcastReceiver mUnlockReceiver;
-    private boolean mLaunched = false;
-    private final Runnable mRetryLaunch = new Runnable() {
+
+    private TextView txtClock;
+    private TextView txtMeta;
+    private LinearLayout appGrid;
+    private FlatUi.FlatProgressBar lightBar;
+    private TextView btnWifi;
+    private TextView btnFont;
+    private TextView btnSaver;
+
+    private int lightLevel = 0;
+    private int lightMax = 24;
+    private boolean wifiOn = false;
+    private String systemFont = "";
+    private String saverMode = "rotate";
+    private boolean saverTrans = true;
+    private String saverOne = "";
+    private long lastLightSendMs = 0L;
+
+    private final Runnable mRefreshTask = new Runnable() {
         @Override
         public void run() {
-            if (!mLaunched && !isFinishing() && launchTargetOrPrompt(false)) {
-                mLaunched = true;
-                finishSlim();
+            if (!isFinishing()) {
+                refreshAll();
+                mHandler.postDelayed(this, 15000L);
             }
         }
     };
@@ -31,49 +68,400 @@ public class KioskActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         overridePendingTransition(0, 0);
-        View blank = new View(this);
-        blank.setBackgroundColor(Color.WHITE);
-        setContentView(blank);
-        tryLaunchNow(true);
+        buildUi();
+        CornerHud.init(this);
+        if (!isUserUnlockedSafe()) {
+            registerUnlock();
+        }
     }
 
     @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        mLaunched = false;
-        mHandler.removeCallbacks(mRetryLaunch);
-        tryLaunchNow(true);
+    protected void onResume() {
+        super.onResume();
+        CornerHud.setOnDesktop(this, true);
+        KfbBridge.writeFg("com.veradroid.mini");
+        KfbBridge.sendCmd("status");
+        refreshAll();
+        mHandler.removeCallbacks(mRefreshTask);
+        mHandler.postDelayed(mRefreshTask, 15000L);
+    }
+
+    @Override
+    protected void onPause() {
+        mHandler.removeCallbacks(mRefreshTask);
+        super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        CornerHud.setOnDesktop(this, false);
     }
 
     @Override
     protected void onDestroy() {
-        mHandler.removeCallbacks(mRetryLaunch);
-        unregisterUnlockReceiver();
+        mHandler.removeCallbacks(mRefreshTask);
+        unregisterUnlock();
         super.onDestroy();
     }
 
-    private void tryLaunchNow(boolean allowPrompt) {
-        if (mLaunched) return;
-        if (!isUserUnlockedSafe()) {
-            registerUnlockReceiver();
-            if (!isUserUnlockedSafe()) {
-                return;
+    @Override
+    public void onBackPressed() {
+        // Stay on desktop; user can tap "返回 Kindle" or hold bottom-left corner
+    }
+
+    private void buildUi() {
+        int pad = FlatUi.dp(this, 18);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.WHITE);
+        root.setPadding(pad, FlatUi.dp(this, 14), pad, FlatUi.dp(this, 16));
+
+        // --- 1. Top Minimalist Header Bar ---
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout leftBox = new LinearLayout(this);
+        leftBox.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+
+        txtClock = new TextView(this);
+        txtClock.setTextColor(Color.BLACK);
+        txtClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        txtClock.setTypeface(Typeface.DEFAULT_BOLD);
+        leftBox.addView(txtClock);
+
+        txtMeta = new TextView(this);
+        txtMeta.setTextColor(Color.BLACK);
+        txtMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        leftBox.addView(txtMeta);
+        header.addView(leftBox, leftLp);
+
+        TextView btnPanel = FlatUi.makeBtn(this, "控制面板", false);
+        FlatUi.attachPressInvert(this, btnPanel);
+        btnPanel.setPadding(FlatUi.dp(this, 14), FlatUi.dp(this, 8), FlatUi.dp(this, 14), FlatUi.dp(this, 8));
+        btnPanel.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Intent i = new Intent(KioskActivity.this, MiniPanelActivity.class);
+                i.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                startActivity(i);
+                overridePendingTransition(0, 0);
             }
-            unregisterUnlockReceiver();
+        });
+        header.addView(btnPanel);
+
+        TextView btnKindle = FlatUi.makeBtn(this, "返回 Kindle", false);
+        FlatUi.attachPressInvert(this, btnKindle);
+        btnKindle.setPadding(FlatUi.dp(this, 14), FlatUi.dp(this, 8), FlatUi.dp(this, 14), FlatUi.dp(this, 8));
+        LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        klp.leftMargin = FlatUi.dp(this, 8);
+        btnKindle.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                KfbBridge.sendCmd("exit");
+            }
+        });
+        header.addView(btnKindle, klp);
+
+        root.addView(header);
+        root.addView(FlatUi.makeDivider(this, 12));
+
+        // --- 2. Main Top-Left Compact Flat App Grid (no outer box) ---
+        LinearLayout centerWrap = new LinearLayout(this);
+        centerWrap.setOrientation(LinearLayout.VERTICAL);
+        centerWrap.setGravity(Gravity.TOP | Gravity.LEFT);
+        centerWrap.setPadding(0, FlatUi.dp(this, 18), 0, 0);
+        LinearLayout.LayoutParams cwLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f);
+
+        appGrid = new LinearLayout(this);
+        appGrid.setOrientation(LinearLayout.VERTICAL);
+        appGrid.setGravity(Gravity.TOP | Gravity.LEFT);
+        centerWrap.addView(appGrid, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        root.addView(centerWrap, cwLp);
+
+        // --- 3. Bottom Flat Backlight & Quick Utility Bar ---
+        root.addView(FlatUi.makeDivider(this, 0));
+
+        LinearLayout lightRow = new LinearLayout(this);
+        lightRow.setOrientation(LinearLayout.HORIZONTAL);
+        lightRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams lrLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lrLp.topMargin = FlatUi.dp(this, 12);
+
+        TextView btnMinus = FlatUi.makeBtn(this, "－", false);
+        btnMinus.setPadding(FlatUi.dp(this, 16), FlatUi.dp(this, 8), FlatUi.dp(this, 16), FlatUi.dp(this, 8));
+        btnMinus.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setLight(Math.max(0, lightLevel - 2), true);
+            }
+        });
+        lightRow.addView(btnMinus);
+
+        lightBar = new FlatUi.FlatProgressBar(this);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                0, FlatUi.dp(this, 38), 1.0f);
+        barLp.leftMargin = FlatUi.dp(this, 8);
+        barLp.rightMargin = FlatUi.dp(this, 8);
+        lightBar.setOnLevelChangeListener(new FlatUi.FlatProgressBar.OnLevelChangeListener() {
+            @Override
+            public void onLevelChanged(int lv, boolean fromUser, boolean commit) {
+                if (fromUser) setLight(lv, commit);
+            }
+        });
+        lightRow.addView(lightBar, barLp);
+
+        TextView btnPlus = FlatUi.makeBtn(this, "＋", false);
+        btnPlus.setPadding(FlatUi.dp(this, 16), FlatUi.dp(this, 8), FlatUi.dp(this, 16), FlatUi.dp(this, 8));
+        btnPlus.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setLight(Math.min(lightMax, lightLevel + 2), true);
+            }
+        });
+        lightRow.addView(btnPlus);
+        root.addView(lightRow, lrLp);
+
+        // Quick flat action buttons row
+        LinearLayout utilRow = new LinearLayout(this);
+        utilRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams urLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        urLp.topMargin = FlatUi.dp(this, 10);
+
+        btnWifi = FlatUi.makeBtn(this, "Wi-Fi", false);
+        btnWifi.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                wifiOn = !wifiOn;
+                KfbBridge.sendCmd(wifiOn ? "wifi 1" : "wifi 0");
+                updateBottomButtons();
+            }
+        });
+
+        TextView btnClear = FlatUi.makeBtn(this, "清残影", false);
+        FlatUi.attachPressInvert(this, btnClear);
+        btnClear.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                KfbBridge.sendCmd("clear");
+            }
+        });
+
+        btnFont = FlatUi.makeBtn(this, "字体", false);
+        btnFont.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                FlatUi.showFontDialog(KioskActivity.this, systemFont, new Runnable() {
+                    @Override public void run() {
+                        mHandler.postDelayed(new Runnable() {
+                            @Override public void run() { refreshAll(); }
+                        }, 300L);
+                    }
+                });
+            }
+        });
+
+        btnSaver = FlatUi.makeBtn(this, "壁纸:轮换", false);
+        btnSaver.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                FlatUi.showWallpaperDialog(KioskActivity.this, saverMode, saverTrans, saverOne, new Runnable() {
+                    @Override public void run() {
+                        mHandler.postDelayed(new Runnable() {
+                            @Override public void run() { refreshAll(); }
+                        }, 300L);
+                    }
+                });
+            }
+        });
+
+        addEqual(utilRow, btnWifi, btnClear, btnFont, btnSaver);
+        root.addView(utilRow, urLp);
+
+        setContentView(root);
+    }
+
+    private void refreshAll() {
+        String timeStr = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
+        Map<String, String> st = KfbBridge.readStatus(this);
+        Map<String, String> set = KfbBridge.readSettings();
+
+        String bat = st.get("battery");
+        String mem = st.get("memfree_mb");
+        String disk = st.get("diskfree_mb");
+        txtClock.setText("kinadriod  " + timeStr);
+        txtMeta.setText("电量 " + (bat != null ? bat : "?") + "%  ·  空余内存 "
+                + (mem != null ? mem : "?") + "MB  ·  剩余空间 " + (disk != null ? disk : "?") + "MB");
+
+        lightMax = Math.max(1, parseInt(st.get("lightmax"), 24));
+        lightLevel = Math.max(0, Math.min(lightMax, parseInt(st.get("light"), lightLevel)));
+        lightBar.setMax(lightMax);
+        lightBar.setLevel(lightLevel);
+
+        wifiOn = "1".equals(st.get("wifi"));
+        String sf = set.get("SYSTEM_FONT");
+        systemFont = sf != null ? sf.trim() : "";
+        String sm = set.get("SAVER_MODE");
+        saverMode = (sm != null && !sm.trim().isEmpty()) ? sm.trim() : "rotate";
+        saverTrans = !"0".equals(set.get("KFB_SAVER_TRANS"));
+        String so = set.get("SAVER_ONE");
+        saverOne = so != null ? so.trim() : "";
+        updateBottomButtons();
+
+        rebuildAppGrid();
+    }
+
+    private void updateBottomButtons() {
+        btnWifi.setText(wifiOn ? "Wi-Fi 开" : "Wi-Fi 关");
+        FlatUi.styleBtn(this, btnWifi, wifiOn);
+        btnFont.setText(systemFont.isEmpty() ? "字体:默认" : "字体:自定");
+        FlatUi.styleBtn(this, btnFont, !systemFont.isEmpty());
+        if ("kindle".equals(saverMode)) btnSaver.setText("壁纸:原生");
+        else if ("one".equals(saverMode)) btnSaver.setText("壁纸:单张");
+        else btnSaver.setText("壁纸:轮换");
+        FlatUi.styleBtn(this, btnSaver, !"kindle".equals(saverMode));
+    }
+
+    private void rebuildAppGrid() {
+        appGrid.removeAllViews();
+        List<String> apps = KfbBridge.getInstalledUserApps(this);
+        if (apps.isEmpty()) {
+            TextView empty = new TextView(this);
+            boolean busy = INSTALLING_FLAG.exists() || STAGING_APK.exists();
+            empty.setText(busy
+                    ? "正在安装 APK，请稍候..."
+                    : "尚未检测到应用，请将 .apk 放入 veradroid-mini-apks 后重启");
+            empty.setTextColor(Color.BLACK);
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            empty.setGravity(Gravity.LEFT);
+            empty.setPadding(FlatUi.dp(this, 4), FlatUi.dp(this, 12), FlatUi.dp(this, 4), FlatUi.dp(this, 12));
+            appGrid.addView(empty);
+            return;
         }
-        if (launchTargetOrPrompt(allowPrompt)) {
-            mLaunched = true;
-            finishSlim();
+
+        int cols = 4;
+        int itemW = FlatUi.dp(this, 78);
+        int gapX = FlatUi.dp(this, 14);
+        int idx = 0;
+        while (idx < apps.size()) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.LEFT | Gravity.TOP);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (idx > 0) rlp.topMargin = FlatUi.dp(this, 16);
+
+            for (int c = 0; c < cols && idx < apps.size(); c++) {
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                        itemW, LinearLayout.LayoutParams.WRAP_CONTENT);
+                if (c > 0) clp.leftMargin = gapX;
+                row.addView(makeAppCard(apps.get(idx)), clp);
+                idx++;
+            }
+            appGrid.addView(row, rlp);
         }
     }
 
-    private void finishSlim() {
-        try {
-            finishAndRemoveTask();
-        } catch (Throwable ignored) {
-            finish();
+    private View makeAppCard(final String pkg) {
+        final LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER_HORIZONTAL);
+        item.setBackgroundColor(Color.TRANSPARENT);
+        item.setPadding(FlatUi.dp(this, 4), FlatUi.dp(this, 4), FlatUi.dp(this, 4), FlatUi.dp(this, 4));
+
+        final FlatUi.FlatIconView icon = new FlatUi.FlatIconView(this, KfbBridge.iconKindFor(pkg));
+        int iconSz = FlatUi.dp(this, 48);
+        item.addView(icon, new LinearLayout.LayoutParams(iconSz, iconSz));
+
+        TextView title = new TextView(this);
+        title.setText(KfbBridge.getAppLabel(this, pkg));
+        title.setTextColor(Color.BLACK);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setGravity(Gravity.CENTER);
+        title.setSingleLine(true);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = FlatUi.dp(this, 6);
+        item.addView(title, tlp);
+
+        item.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openApp(pkg);
+            }
+        });
+        return item;
+    }
+
+    private void openApp(String pkg) {
+        KfbBridge.writeFg(pkg);
+        CornerHud.setOnDesktop(this, false);
+        // For reading/browser apps, ask host to clean inactive heavy app for maximum RAM
+        if (!KfbBridge.PKG_VERAIME.equals(pkg)) {
+            KfbBridge.sendCmd("prep " + pkg);
         }
-        overridePendingTransition(0, 0);
+        try {
+            Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                startActivity(launch);
+                overridePendingTransition(0, 0);
+                return;
+            }
+        } catch (Throwable ignored) {}
+
+        // Fallback for VeraIME (.TestActivity or system IME info)
+        if (KfbBridge.PKG_VERAIME.equals(pkg)) {
+            try {
+                Intent i = new Intent();
+                i.setComponent(new ComponentName(pkg, pkg + ".TestActivity"));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                startActivity(i);
+                overridePendingTransition(0, 0);
+                return;
+            } catch (Throwable ignored) {}
+            FlatUi.showFlatConfirmDialog(this, "VeraIME 轻量输入法",
+                    "VeraIME 已启用并设为默认输入法，在微信读书或 EinkBro 点击任意输入框即可自动弹出。",
+                    "知道了", null, null);
+            return;
+        }
+
+        // Last resort: let host launch via monkey
+        KfbBridge.sendCmd("launch " + pkg);
+    }
+
+    private void setLight(int lv, boolean commit) {
+        lightLevel = Math.max(0, Math.min(lightMax, lv));
+        lightBar.setLevel(lightLevel);
+        long now = System.currentTimeMillis();
+        if (commit || now - lastLightSendMs >= 120L) {
+            lastLightSendMs = now;
+            KfbBridge.sendCmd("light " + lightLevel);
+        }
+    }
+
+    private void addEqual(LinearLayout row, TextView... views) {
+        for (int i = 0; i < views.length; i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+            if (i > 0) lp.leftMargin = FlatUi.dp(this, 8);
+            row.addView(views[i], lp);
+        }
+    }
+
+    private int parseInt(String s, int def) {
+        if (s == null) return def;
+        try { return Integer.parseInt(s.trim()); } catch (Exception e) { return def; }
     }
 
     private boolean isUserUnlockedSafe() {
@@ -85,20 +473,13 @@ public class KioskActivity extends Activity {
         }
     }
 
-    private void registerUnlockReceiver() {
+    private void registerUnlock() {
         if (mUnlockReceiver != null) return;
         mUnlockReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
-                unregisterUnlockReceiver();
-                if (mLaunched || isFinishing()) return;
-                if (launchTargetOrPrompt(false)) {
-                    mLaunched = true;
-                    finishSlim();
-                } else {
-                    mHandler.removeCallbacks(mRetryLaunch);
-                    mHandler.postDelayed(mRetryLaunch, 1000L);
-                }
+                unregisterUnlock();
+                if (!isFinishing()) refreshAll();
             }
         };
         try {
@@ -108,50 +489,10 @@ public class KioskActivity extends Activity {
         }
     }
 
-    private void unregisterUnlockReceiver() {
+    private void unregisterUnlock() {
         if (mUnlockReceiver != null) {
-            try {
-                unregisterReceiver(mUnlockReceiver);
-            } catch (Exception ignored) {
-            }
+            try { unregisterReceiver(mUnlockReceiver); } catch (Exception ignored) {}
             mUnlockReceiver = null;
-        }
-    }
-
-    private boolean launchTargetOrPrompt(boolean allowPrompt) {
-        String pkg = KfbBridge.DEFAULT_SINGLE_APP;
-        try {
-            Map<String, String> settings = KfbBridge.readSettings();
-            pkg = KfbBridge.getSingleApp(settings);
-        } catch (Exception ignored) {
-        }
-
-        try {
-            Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
-            if (launch != null) {
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                        | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-                        | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-                startActivity(launch);
-                overridePendingTransition(0, 0);
-                return true;
-            }
-        } catch (Exception ignored) {
-        }
-
-        if (!allowPrompt) {
-            return false;
-        }
-
-        try {
-            Intent prompt = new Intent(this, InstallPromptActivity.class);
-            prompt.putExtra(InstallPromptActivity.EXTRA_PKG, pkg);
-            prompt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            startActivity(prompt);
-            overridePendingTransition(0, 0);
-            return true;
-        } catch (Exception ignored) {
-            return false;
         }
     }
 }

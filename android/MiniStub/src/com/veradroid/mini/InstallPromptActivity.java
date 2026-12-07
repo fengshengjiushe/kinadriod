@@ -14,26 +14,23 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.File;
+import java.util.List;
 
+/** Minimal prompt shown only when 0 user apps are installed yet. */
 public class InstallPromptActivity extends Activity {
-    static final String EXTRA_PKG = "pkg";
-    private static final long POLL_INTERVAL_MS = 2000L;
-    private static final String INSTALLING_FLAG_PATH = "/dev/kfb/ctl/installing.apk";
-    private static final String STAGING_APK_PATH = "/data/local/tmp/vdinst.apk";
+    private static final long POLL_MS = 2500L;
+    private static final File INSTALLING_FLAG = new File("/dev/kfb/ctl/installing.apk");
+    private static final File STAGING_APK = new File("/data/local/tmp/vdinst.apk");
 
     private final Handler mHandler = new Handler(Looper.getMainLooper());
-    private String mTargetPkg;
-    private TextView mHeadingView;
-    private TextView mBodyView;
-    private TextView mSubView;
-    private Boolean mShowingInstalling;
+    private TextView mTitle;
+    private TextView mBody;
 
-    private final Runnable mPollRunnable = new Runnable() {
+    private final Runnable mPoll = new Runnable() {
         @Override
         public void run() {
-            if (isFinishing()) return;
-            if (!updateState()) {
-                mHandler.postDelayed(this, POLL_INTERVAL_MS);
+            if (!isFinishing() && !checkAndLaunch()) {
+                mHandler.postDelayed(this, POLL_MS);
             }
         }
     };
@@ -41,151 +38,99 @@ public class InstallPromptActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        mTargetPkg = resolveTargetPkg(getIntent());
-
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER);
         root.setBackgroundColor(Color.WHITE);
-        int pad = dp(32);
+        int pad = dp(28);
         root.setPadding(pad, pad, pad, pad);
 
-        mHeadingView = new TextView(this);
-        mHeadingView.setTextColor(Color.BLACK);
-        mHeadingView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
-        mHeadingView.setTypeface(Typeface.DEFAULT_BOLD);
-        mHeadingView.setGravity(Gravity.CENTER);
-        root.addView(mHeadingView);
+        mTitle = new TextView(this);
+        mTitle.setTextColor(Color.BLACK);
+        mTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        mTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        mTitle.setGravity(Gravity.CENTER);
+        root.addView(mTitle);
 
-        mBodyView = new TextView(this);
-        mBodyView.setTextColor(Color.BLACK);
-        mBodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        mBodyView.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams msgLp = new LinearLayout.LayoutParams(
+        mBody = new TextView(this);
+        mBody.setTextColor(Color.BLACK);
+        mBody.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        mBody.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        msgLp.topMargin = dp(20);
-        root.addView(mBodyView, msgLp);
+        bp.topMargin = dp(18);
+        root.addView(mBody, bp);
 
-        mSubView = new TextView(this);
-        mSubView.setText("目标应用包名：" + mTargetPkg);
-        mSubView.setTextColor(Color.DKGRAY);
-        mSubView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        mSubView.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        subLp.topMargin = dp(12);
-        root.addView(mSubView, subLp);
-
-        LinearLayout btnRow = new LinearLayout(this);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        btnRow.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        rowLp.topMargin = dp(28);
+        rp.topMargin = dp(26);
 
-        TextView btnPanel = makeBtn("打开控制面板", true);
-        btnPanel.setOnClickListener(new View.OnClickListener() {
+        TextView btnScan = makeBtn("扫描并安装 APK", true);
+        btnScan.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                startActivity(new Intent(InstallPromptActivity.this, MiniPanelActivity.class));
+                KfbBridge.sendCmd("scanapks");
+                checkAndLaunch();
             }
         });
-        btnRow.addView(btnPanel);
+        row.addView(btnScan);
 
-        TextView btnRetry = makeBtn("重新检测", false);
-        LinearLayout.LayoutParams retryLp = new LinearLayout.LayoutParams(
+        TextView btnExit = makeBtn("返回 Kindle", false);
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        retryLp.leftMargin = dp(16);
-        btnRetry.setOnClickListener(new View.OnClickListener() {
+        ep.leftMargin = dp(14);
+        btnExit.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                updateState();
+                KfbBridge.sendCmd("exit");
+                finish();
             }
         });
-        btnRow.addView(btnRetry, retryLp);
+        row.addView(btnExit, ep);
 
-        root.addView(btnRow, rowLp);
+        root.addView(row, rp);
         setContentView(root);
-        updateState();
-    }
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
-        mTargetPkg = resolveTargetPkg(intent);
-        if (mSubView != null) {
-            mSubView.setText("目标应用包名：" + mTargetPkg);
-        }
-        updateState();
+        checkAndLaunch();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        mHandler.removeCallbacks(mPollRunnable);
-        if (!updateState()) {
-            mHandler.postDelayed(mPollRunnable, POLL_INTERVAL_MS);
-        }
+        mHandler.removeCallbacks(mPoll);
+        if (!checkAndLaunch()) mHandler.postDelayed(mPoll, POLL_MS);
     }
 
     @Override
     protected void onPause() {
-        mHandler.removeCallbacks(mPollRunnable);
+        mHandler.removeCallbacks(mPoll);
         super.onPause();
     }
 
-    @Override
-    protected void onDestroy() {
-        mHandler.removeCallbacks(mPollRunnable);
-        super.onDestroy();
-    }
-
-    private String resolveTargetPkg(Intent intent) {
-        String pkg = intent != null ? intent.getStringExtra(EXTRA_PKG) : null;
-        if (pkg == null || pkg.trim().isEmpty()) {
-            pkg = KfbBridge.getSingleApp(KfbBridge.readSettings());
+    private boolean checkAndLaunch() {
+        List<String> apps = KfbBridge.getInstalledUserApps(this);
+        if (!apps.isEmpty()) {
+            String pkg = apps.get(0);
+            try {
+                Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                    startActivity(launch);
+                    overridePendingTransition(0, 0);
+                    finish();
+                    return true;
+                }
+            } catch (Exception ignored) {}
         }
-        return pkg;
-    }
-
-    private boolean isInstallingInBackground() {
-        return new File(INSTALLING_FLAG_PATH).exists()
-                || new File(STAGING_APK_PATH).exists();
-    }
-
-    private boolean tryLaunchTarget() {
-        try {
-            Intent launch = getPackageManager().getLaunchIntentForPackage(mTargetPkg);
-            if (launch != null) {
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                        | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-                        | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-                startActivity(launch);
-                overridePendingTransition(0, 0);
-                finish();
-                return true;
-            }
-        } catch (Exception ignored) {
-        }
-        return false;
-    }
-
-    private boolean updateState() {
-        if (isFinishing()) return true;
-        if (tryLaunchTarget()) {
-            return true;
-        }
-        boolean installing = isInstallingInBackground();
-        if (mShowingInstalling == null || mShowingInstalling.booleanValue() != installing) {
-            mShowingInstalling = Boolean.valueOf(installing);
-            if (installing) {
-                mHeadingView.setText("正在安装微信读书...");
-                mBodyView.setText("已检测到微信读书安装包，正在后台自动安装与编译优化（老机型首次约需 1–3 分钟）。安装完成后将自动进入阅读界面，请耐心等待，切勿断电或重启。");
-            } else {
-                mHeadingView.setText("未检测到微信读书安装包");
-                mBodyView.setText("请通过 USB 将微信读书 APK 放入 Kindle 的 veradroid-mini-apks 文件夹后重启，或通过控制面板安装。");
-            }
+        boolean busy = INSTALLING_FLAG.exists() || STAGING_APK.exists();
+        if (busy) {
+            mTitle.setText("正在安装应用...");
+            mBody.setText("检测到安装包，正在以极速模式安装（约 15–30 秒），完成后将自动打开。");
+        } else {
+            mTitle.setText("尚未安装安卓应用");
+            mBody.setText("请用数据线将最多 2 个 32 位 ARM (.apk) 软件（合计约 150MB 以内）放入 Kindle 根目录的\nveradroid-mini-apks\n文件夹后重新启动本系统即可自动安装。");
         }
         return false;
     }
@@ -193,14 +138,14 @@ public class InstallPromptActivity extends Activity {
     private TextView makeBtn(String label, boolean primary) {
         TextView tv = new TextView(this);
         tv.setText(label);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setTextColor(primary ? Color.WHITE : Color.BLACK);
-        tv.setPadding(dp(20), dp(12), dp(20), dp(12));
+        tv.setPadding(dp(18), dp(10), dp(18), dp(10));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(primary ? Color.BLACK : Color.WHITE);
         bg.setStroke(dp(2), Color.BLACK);
-        bg.setCornerRadius(dp(4));
+        bg.setCornerRadius(0);
         tv.setBackground(bg);
         return tv;
     }

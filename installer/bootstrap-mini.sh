@@ -400,12 +400,11 @@ UPDATE_MODE=0
 _free_kb=$(df -k /mnt/base-us | awk 'NR==2{print $4}')
 _free_mb=$(( ${_free_kb:-0} / 1024 ))
 if [ "$MINI_IMG_MB" = "auto" ]; then
-    if [ "$_free_mb" -ge 3600 ]; then
-        MINI_IMG_MB=1792
-    elif [ "$_free_mb" -ge 2300 ]; then
-        MINI_IMG_MB=1536
+    # Sized cleanly for Ultra-Slim Micro-AOSP (~220 MB) + 2 apps (~150 MB APKs + ~200 MB data) + 128 MB swapfile
+    if [ "$_free_mb" -ge 1600 ]; then
+        MINI_IMG_MB=960
     else
-        MINI_IMG_MB=1280
+        MINI_IMG_MB=832
     fi
 fi
 if [ -f "$SYSTEM_IMG" ]; then
@@ -558,18 +557,21 @@ EOF
 fi
 chmod 644 "$VD/boot/mini-config.conf" 2>/dev/null || true
 
-# Create custom screensaver directory with a short Chinese readme
-mkdir -p "$VD/screensaver" 2>/dev/null || true
-if [ ! -f "$VD/screensaver/README.txt" ]; then
-    cat > "$VD/screensaver/README.txt" 2>/dev/null <<'EOF' || true
-VeraDroid Mini 自定义屏保
-把 PNG / JPG / JPEG / BMP 图片放进这个文件夹，休眠时将自动轮换显示。
-不放图片或清空后，自动恢复使用 Kindle 原生屏保。
+# Create custom fonts & screensaver directories with short Chinese readmes
+mkdir -p "$VD/fonts" "$VD/screensaver" 2>/dev/null || true
+if [ ! -f "$VD/fonts/README.txt" ]; then
+    cat > "$VD/fonts/README.txt" 2>/dev/null <<'EOF' || true
+VeraDroid Mini 自定义字体
+把 .ttf / .otf / .ttc 字体放进这个文件夹，在 boot/mini-config.conf 中设置
+SYSTEM_FONT=auto 或 SYSTEM_FONT=/sdcard/Fonts/文件名.ttf 即可全局生效。
 EOF
 fi
-if [ -d /mnt/us ] && ! [ /mnt/us/veradroid-mini/screensaver -ef "$VD/screensaver" ] 2>/dev/null; then
-    mkdir -p /mnt/us/veradroid-mini/screensaver 2>/dev/null || true
-    [ -f /mnt/us/veradroid-mini/screensaver/README.txt ] || cp -f "$VD/screensaver/README.txt" /mnt/us/veradroid-mini/screensaver/README.txt 2>/dev/null || true
+if [ ! -f "$VD/screensaver/README.txt" ]; then
+    cat > "$VD/screensaver/README.txt" 2>/dev/null <<'EOF' || true
+VeraDroid Mini 息屏壁纸轮换
+把 PNG / JPG / JPEG / BMP 图片放进这个文件夹，每次锁屏将自动按顺序轮换显示。
+不放图片或清空后，自动恢复使用 Kindle 原生屏保轮换。
+EOF
 fi
 
 # --- 7. Stream rootfs directly into $SYS/rootfs (preserving $SYS/data in update mode) ---
@@ -611,9 +613,8 @@ rm -rf "$SYS/data/dalvik-cache"/* 2>/dev/null || true
 
 # --- 8. Create user APK drop folder & stage preinstall APKs ---
 if mkdir -p /mnt/us/veradroid-mini-apks 2>/dev/null; then
-    printf '%s\n' "默认联网安装会自动下载官方微信读书墨水屏版，无需手动放 APK。如需自定义其他阅读 App 或降级旧版微信读书（如 1.5.4 / 1.9.7），把 .apk 复制到本文件夹，弹出 Kindle 点击书架上的「VeraDroid Mini」即可自动覆盖安装。" \
-        > /mnt/us/veradroid-mini-apks/如需自定义或降级APK放这里.txt 2>/dev/null || true
-    rm -f /mnt/us/veradroid-mini-apks/把微信读书APK放这里.txt 2>/dev/null || true
+    printf '%s\n' "把最多 2 个 32 位 ARM (.apk) 软件（合计约 150MB 以内）复制到本文件夹，弹出 Kindle 后在书架或 KUAL 中启动「VeraDroid Mini」即可自动快速安装。" \
+        > /mnt/us/veradroid-mini-apks/请把最多2个APK放这里.txt 2>/dev/null || true
     echo "[install] ensured /mnt/us/veradroid-mini-apks/ with readme"
 fi
 _pre_n=0
@@ -657,7 +658,8 @@ _json_get() {
     sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$2" 2>/dev/null | head -n 1
 }
 
-if [ "$_pre_count" -eq 0 ] && [ "$_weread_installed" -eq 0 ]; then
+# --- 8b. Ultra-Slim 2-App edition: skip forced WeRead auto-download so user chooses their own 2 APKs ---
+if [ "${MINI_AUTO_WEREAD:-0}" = "1" ] && [ "$_pre_count" -eq 0 ] && [ "$_weread_installed" -eq 0 ]; then
     _mjson="$VD/tmp/bootstrap-mini.json"
     rm -f "$_mjson"
     _fetch_ok=0
@@ -756,9 +758,40 @@ EOF
     chmod 755 "/mnt/us/documents/VeraDroid-Mini.sh" 2>/dev/null || true
 fi
 
-if [ -d /mnt/us/extensions ] && [ -d "$VD/kual/VeraDroid-Mini" ]; then
-    rm -rf /mnt/us/extensions/VeraDroid-Mini 2>/dev/null || true
-    cp -r "$VD/kual/VeraDroid-Mini" /mnt/us/extensions/VeraDroid-Mini 2>/dev/null || true
+if [ -d /mnt/us/extensions ]; then
+    mkdir -p /mnt/us/extensions/VeraDroid-Mini 2>/dev/null || true
+    if [ -d "$VD/kual/VeraDroid-Mini" ]; then
+        cp -rf "$VD/kual/VeraDroid-Mini/." /mnt/us/extensions/VeraDroid-Mini/ 2>/dev/null || true
+    fi
+    cat > /mnt/us/extensions/VeraDroid-Mini/config.xml 2>/dev/null <<'EOF' || true
+<?xml version="1.0" encoding="UTF-8"?>
+<extension>
+	<information>
+		<name>VeraDroid Mini</name>
+		<version>0.3.0</version>
+		<author>ajie / wenjin.jp</author>
+		<id>VeraDroid-Mini</id>
+	</information>
+	<menus>
+		<menu type="json" dynamic="false">menu.json</menu>
+	</menus>
+</extension>
+EOF
+    cat > /mnt/us/extensions/VeraDroid-Mini/menu.json 2>/dev/null <<'EOF' || true
+{
+  "items": [
+    {
+      "name": "VeraDroid Mini",
+      "priority": 1,
+      "items": [
+        { "name": "Install VeraDroid Mini (Offline)", "priority": 1, "action": "/bin/sh", "params": "/mnt/us/extensions/VeraDroid-Mini/install.sh", "exitmenu": true },
+        { "name": "Start VeraDroid Mini", "priority": 2, "action": "/bin/sh", "params": "/mnt/us/extensions/VeraDroid-Mini/start.sh", "exitmenu": true },
+        { "name": "Uninstall VeraDroid Mini", "priority": 3, "action": "/bin/sh", "params": "/mnt/us/extensions/VeraDroid-Mini/uninstall.sh", "exitmenu": true }
+      ]
+    }
+  ]
+}
+EOF
     chmod 755 /mnt/us/extensions/VeraDroid-Mini/*.sh 2>/dev/null || true
 fi
 

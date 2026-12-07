@@ -24,7 +24,14 @@ BS_URL=${MINI_BOOTSTRAP_URL:-https://veradroid.wenjin.jp/static/bootstrap-mini.s
 mkdir -p "$VD/logs" "$VD/tmp" 2>/dev/null || true
 [ -f "$VD/build" ] || printf '%s\n' "$MINI_BUILD" > "$VD/build" 2>/dev/null || true
 
+if [ -f "/mnt/us/extensions/VeraDroid-Mini/bootstrap-mini.sh" ]; then
+    cp -f "/mnt/us/extensions/VeraDroid-Mini/bootstrap-mini.sh" /tmp/vd-bootstrap-mini.sh 2>/dev/null \
+        && chmod 755 /tmp/vd-bootstrap-mini.sh 2>/dev/null \
+        && export MINI_FORCE_OFFLINE=1 \
+        && exec sh /tmp/vd-bootstrap-mini.sh
+fi
 if [ -f "$DOC/bootstrap-mini.sh" ]; then
+    export MINI_FORCE_OFFLINE=1
     exec sh "$DOC/bootstrap-mini.sh"
 fi
 if [ -f "/mnt/base-us/documents/bootstrap-mini.sh" ]; then

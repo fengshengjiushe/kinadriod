@@ -138,18 +138,47 @@ cp -f "$MINISTUB_APK" "$STAGE/system/priv-app/MiniStub/MiniStub.apk"
 chmod 755 "$STAGE/system/priv-app/MiniStub"
 chmod 644 "$STAGE/system/priv-app/MiniStub/MiniStub.apk"
 
-# Remove unused system apps, providers, Bluetooth, and CTS shims.
+# Remove unused system apps, providers, Bluetooth, TTS, audio, and CTS shims.
 # NOTE: Keep system/priv-app/StatementService (~35 KB, 0 MB RAM) — AOSP
 # PackageManagerService requires at least one intent filter verifier at boot.
 for _p in \
     system/priv-app/MediaProvider \
     system/priv-app/DownloadProvider \
+    system/app/DownloadProviderUi \
     system/priv-app/BackupRestoreConfirmation \
     system/priv-app/CtsShimPrivPrebuilt \
+    system/priv-app/ManagedProvisioning \
+    system/priv-app/CalendarProvider \
+    system/priv-app/SharedStorageBackup \
+    system/priv-app/ContactsProvider \
+    system/priv-app/TeleService \
+    system/priv-app/Telecom \
     system/app/WallpaperBackup \
+    system/app/WallpaperCropper \
+    system/app/LiveWallpapersPicker \
     system/app/HTMLViewer \
     system/app/CtsShimPrebuilt \
     system/app/Bluetooth \
+    system/app/PrintSpooler \
+    system/app/PrintRecommendationService \
+    system/app/BookmarkProvider \
+    system/app/Calendar \
+    system/app/Camera2 \
+    system/app/Gallery2 \
+    system/app/Gallery3D \
+    system/app/Music \
+    system/app/Browser2 \
+    system/app/QuickSearchBox \
+    system/app/DeskClock \
+    system/app/Email \
+    system/app/Exchange2 \
+    system/app/Contacts \
+    system/app/Dialer \
+    system/app/Mms \
+    system/app/PicoTts \
+    system/app/PhotoTable \
+    system/app/BasicDreams \
+    system/tts \
     system/lib/hw/bluetooth.default.so \
     system/etc/permissions/android.hardware.bluetooth.xml; do
     rm -rf "$STAGE/$_p"
@@ -222,14 +251,23 @@ if [ -f "$STAGE/system/etc/preloaded-classes" ] && [ -f "$SCRIPT_DIR/trim-preloa
     chmod 644 "$STAGE/system/etc/preloaded-classes"
 fi
 
-# Patch build.prop for VeraDroid Mini
+# Patch build.prop for VeraDroid Mini Ultra-Slim (KV 512MB 2-App)
 BP="$STAGE/system/build.prop"
 if [ -f "$BP" ]; then
-    printf '\n# VeraDroid Mini\n' >> "$BP"
-    grep -q '^ro\.vd\.mini=' "$BP" || printf 'ro.vd.mini=1\n' >> "$BP"
-    grep -q '^ro\.logd\.size=' "$BP" || printf 'ro.logd.size=16K\n' >> "$BP"
-    grep -q '^debug\.sf\.nobootanimation=' "$BP" || printf 'debug.sf.nobootanimation=1\n' >> "$BP"
-    grep -q '^persist\.sys\.strictmode\.disable=' "$BP" || printf 'persist.sys.strictmode.disable=true\n' >> "$BP"
+    printf '\n# VeraDroid Mini Ultra-Slim\n' >> "$BP"
+    for _kv in \
+        ro.vd.mini=1 \
+        ro.logd.size=16K \
+        persist.log.tag=E \
+        debug.sf.nobootanimation=1 \
+        persist.sys.strictmode.disable=true \
+        ro.zygote.disable_gl_preload=true \
+        dalvik.vm.usejit=true \
+        dalvik.vm.usejitprofiles=false \
+        windowsmgr.max_events_per_sec=30; do
+        _k=${_kv%%=*}
+        grep -q "^${_k}=" "$BP" || printf '%s\n' "$_kv" >> "$BP"
+    done
 fi
 
 # Pack rootfs tarball with root:root numeric ownership

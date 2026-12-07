@@ -12,6 +12,13 @@ BS_URL=${MINI_BOOTSTRAP_URL:-https://veradroid.wenjin.jp/static/bootstrap-mini.s
 lipc-set-prop com.lab126.powerd preventScreenSaver 1 2>/dev/null || true
 trap 'lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null || true' EXIT
 
+EXT_DIR=$(cd "$(dirname "$0")" && pwd)
+if [ -f "$EXT_DIR/bootstrap-mini.sh" ]; then
+    cp -f "$EXT_DIR/bootstrap-mini.sh" /tmp/vd-bootstrap-mini.sh 2>/dev/null \
+        && chmod 755 /tmp/vd-bootstrap-mini.sh 2>/dev/null \
+        && export MINI_FORCE_OFFLINE=1 \
+        && exec sh /tmp/vd-bootstrap-mini.sh
+fi
 if [ -f "$DOC/VeraDroid-Mini-Install.sh" ]; then
     exec sh "$DOC/VeraDroid-Mini-Install.sh"
 fi

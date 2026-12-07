@@ -3,17 +3,22 @@ package com.veradroid.mini;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.os.BatteryManager;
 import android.os.Process;
 import android.util.Log;
 import java.io.BufferedReader;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -21,17 +26,17 @@ import java.util.concurrent.ThreadFactory;
 
 final class KfbBridge {
     private static final String TAG = "KfbBridge";
-    static final String DEFAULT_SINGLE_APP = "com.tencent.weread.eink";
-
     private static final File KFB_DIR = new File("/dev/kfb");
     private static final File HOME_DIR = new File(KFB_DIR, "home");
     private static final File CTL_DIR = new File(KFB_DIR, "ctl");
+    private static final File FG_FILE = new File(KFB_DIR, "fg");
     private static final File SETTINGS_FILE = new File(KFB_DIR, "settings");
     private static final File STATUS_FILE = new File(CTL_DIR, "status");
     private static final File CMD_FIFO = new File(CTL_DIR, "cmd");
-    private static final File DIAG_RES_FILE = new File(CTL_DIR, "diag.res");
-    private static final File UPDATE_RES_FILE = new File(CTL_DIR, "mini-update.result");
-    private static final File CLEAN_RES_FILE = new File(CTL_DIR, "mini-clean.result");
+
+    static final String PKG_WEREAD = "com.tencent.weread.eink";
+    static final String PKG_EINKBRO = "info.plateaukao.einkbro";
+    static final String PKG_VERAIME = "com.veradroid.ime";
 
     private static final ExecutorService SENDER = Executors.newSingleThreadExecutor(new ThreadFactory() {
         @Override
@@ -48,88 +53,115 @@ final class KfbBridge {
         return readKv(SETTINGS_FILE);
     }
 
-    static Map<String, String> readStatus() {
-        return readKv(STATUS_FILE);
-    }
-
-    static long getDiagResultMtime() {
-        return DIAG_RES_FILE.isFile() ? DIAG_RES_FILE.lastModified() : 0L;
-    }
-
-    static String readDiagResult() {
-        if (!DIAG_RES_FILE.isFile() || !DIAG_RES_FILE.canRead()) return null;
-        byte[] b = readBytes(DIAG_RES_FILE, 4096);
-        if (b == null || b.length == 0) return null;
-        String s = new String(b, StandardCharsets.UTF_8).trim();
-        return s.isEmpty() ? null : s;
-    }
-
-    static long getUpdateResultMtime() {
-        return UPDATE_RES_FILE.isFile() ? UPDATE_RES_FILE.lastModified() : 0L;
-    }
-
-    static String readUpdateResult() {
-        if (!UPDATE_RES_FILE.isFile() || !UPDATE_RES_FILE.canRead()) return null;
-        byte[] b = readBytes(UPDATE_RES_FILE, 4096);
-        if (b == null || b.length == 0) return null;
-        String s = new String(b, StandardCharsets.UTF_8).trim();
-        return s.isEmpty() ? null : s;
-    }
-
-    static long getCleanResultMtime() {
-        return CLEAN_RES_FILE.isFile() ? CLEAN_RES_FILE.lastModified() : 0L;
-    }
-
-    static String readCleanResult() {
-        if (!CLEAN_RES_FILE.isFile() || !CLEAN_RES_FILE.canRead()) return null;
-        byte[] b = readBytes(CLEAN_RES_FILE, 4096);
-        if (b == null || b.length == 0) return null;
-        String s = new String(b, StandardCharsets.UTF_8).trim();
-        return s.isEmpty() ? null : s;
-    }
-
     static Map<String, String> readStatus(Context ctx) {
         Map<String, String> st = readKv(STATUS_FILE);
-        if (ctx != null) {
+        if (ctx != null && !st.containsKey("battery")) {
             try {
                 Intent b = ctx.getApplicationContext().registerReceiver(
                         null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-                if (b != null && b.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true)) {
+                if (b != null) {
                     int lv = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
                     int sc = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
                     if (lv >= 0 && sc > 0) {
-                        int pct = Math.min(100, lv * 100 / sc);
-                        int bs = b.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
-                        boolean chg = (bs == BatteryManager.BATTERY_STATUS_CHARGING
-                                || (bs == BatteryManager.BATTERY_STATUS_FULL
-                                && b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0));
-                        String hostBat = st.get("battery");
-                        int hostPct = -1;
-                        if (hostBat != null) {
-                            try { hostPct = Integer.parseInt(hostBat.trim()); } catch (Exception ignored) {}
-                        }
-                        // Prefer fresh host powerd battery when available (>0); otherwise use Android healthd.
-                        if (hostPct <= 0 && pct > 0) {
-                            st.put("battery", String.valueOf(pct));
-                            st.put("charging", chg ? "1" : "0");
-                        } else if (!st.containsKey("battery")) {
-                            st.put("battery", String.valueOf(pct));
-                            st.put("charging", chg ? "1" : "0");
-                        }
+                        st.put("battery", String.valueOf(Math.min(100, lv * 100 / sc)));
                     }
                 }
-            } catch (Throwable ignored) {
-            }
+            } catch (Throwable ignored) {}
         }
         return st;
     }
 
-    static String getSingleApp(Map<String, String> settings) {
-        String pkg = settings.get("SINGLE_APP");
-        if (pkg == null) return DEFAULT_SINGLE_APP;
+    static String getActiveApp(Map<String, String> settings) {
+        String pkg = settings.get("ACTIVE_APP");
+        if (pkg == null || pkg.trim().isEmpty()) pkg = settings.get("APP_1");
+        if (pkg == null || pkg.trim().isEmpty()) pkg = settings.get("SINGLE_APP");
+        if (pkg == null) return "";
         pkg = pkg.trim();
-        if (pkg.isEmpty() || "none".equals(pkg)) return DEFAULT_SINGLE_APP;
-        return pkg;
+        return ("none".equals(pkg) || "default".equals(pkg)) ? "" : pkg;
+    }
+
+    /**
+     * Discover all installed third-party user APKs (including WeRead, EinkBro, VeraIME, etc.).
+     * Sorted deterministically: WeRead -> EinkBro -> VeraIME -> others alphabetically.
+     */
+    static List<String> getInstalledUserApps(Context ctx) {
+        List<String> out = new ArrayList<String>();
+        if (ctx != null) {
+            try {
+                PackageManager pm = ctx.getPackageManager();
+                List<ApplicationInfo> apps = pm.getInstalledApplications(0);
+                for (int i = 0; i < apps.size(); i++) {
+                    ApplicationInfo ai = apps.get(i);
+                    if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0) continue;
+                    String p = ai.packageName;
+                    if (p == null || p.isEmpty() || p.equals("com.veradroid.mini")) continue;
+                    if (!out.contains(p)) out.add(p);
+                }
+            } catch (Throwable ignored) {}
+        }
+        Collections.sort(out, new Comparator<String>() {
+            @Override
+            public int compare(String a, String b) {
+                int ra = rankPkg(a);
+                int rb = rankPkg(b);
+                if (ra != rb) return ra - rb;
+                return a.compareTo(b);
+            }
+        });
+        return out;
+    }
+
+    private static int rankPkg(String pkg) {
+        if (PKG_WEREAD.equals(pkg)) return 0;
+        if (PKG_EINKBRO.equals(pkg)) return 1;
+        if (PKG_VERAIME.equals(pkg)) return 2;
+        return 10;
+    }
+
+    static int iconKindFor(String pkg) {
+        if (PKG_WEREAD.equals(pkg)) return FlatUi.FlatIconView.KIND_BOOK;
+        if (PKG_EINKBRO.equals(pkg)) return FlatUi.FlatIconView.KIND_GLOBE;
+        if (PKG_VERAIME.equals(pkg)) return FlatUi.FlatIconView.KIND_KEYBOARD;
+        return FlatUi.FlatIconView.KIND_APP;
+    }
+
+    static String subtitleFor(String pkg) {
+        if (PKG_WEREAD.equals(pkg)) return "电子书阅读";
+        if (PKG_EINKBRO.equals(pkg)) return "墨水屏浏览";
+        if (PKG_VERAIME.equals(pkg)) return "轻量输入法";
+        return "已安装应用";
+    }
+
+    static String getAppLabel(Context ctx, String pkg) {
+        if (PKG_WEREAD.equals(pkg)) return "微信读书";
+        if (PKG_EINKBRO.equals(pkg)) return "EinkBro";
+        if (PKG_VERAIME.equals(pkg)) return "VeraIME";
+        if (ctx == null || pkg == null || pkg.isEmpty()) return pkg;
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+            CharSequence cs = pm.getApplicationLabel(ai);
+            if (cs != null && cs.length() > 0) return cs.toString();
+        } catch (Throwable ignored) {}
+        int dot = pkg.lastIndexOf('.');
+        return dot >= 0 && dot + 1 < pkg.length() ? pkg.substring(dot + 1) : pkg;
+    }
+
+    static void writeFg(final String pkg) {
+        SENDER.execute(new Runnable() {
+            @Override
+            public void run() {
+                FileOutputStream fos = null;
+                try {
+                    fos = new FileOutputStream(FG_FILE);
+                    fos.write(((pkg != null ? pkg : "") + "\n").getBytes(StandardCharsets.UTF_8));
+                    fos.flush();
+                } catch (Throwable ignored) {
+                } finally {
+                    if (fos != null) { try { fos.close(); } catch (Throwable ignored) {} }
+                }
+            }
+        });
     }
 
     static void sendCmd(final String cmd) {
@@ -143,56 +175,47 @@ final class KfbBridge {
     }
 
     static void applySetting(final String key, final String value) {
-        if (key == null || value == null) return;
-        final String line = key + "=" + value + "\n";
+        applySettings(key, value);
+    }
+
+    static void applySettings(final String... kvPairs) {
+        if (kvPairs == null || kvPairs.length < 2) return;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i + 1 < kvPairs.length; i += 2) {
+            if (kvPairs[i] != null && kvPairs[i + 1] != null) {
+                sb.append(kvPairs[i]).append('=').append(kvPairs[i + 1]).append('\n');
+            }
+        }
+        final String payload = sb.toString();
+        if (payload.isEmpty()) return;
         SENDER.execute(new Runnable() {
             @Override
             public void run() {
-                if (writeSettingsLine(line)) {
+                File target = (HOME_DIR.isDirectory() && HOME_DIR.canWrite())
+                        ? new File(HOME_DIR, "settings.new")
+                        : new File(CTL_DIR, "settings.new");
+                if (writeAtomic(target, payload.getBytes(StandardCharsets.UTF_8))) {
                     writeCmd("apply");
-                } else {
-                    Log.w(TAG, "applySetting failed to write settings.new for " + key);
                 }
             }
         });
     }
 
-    private static synchronized boolean writeSettingsLine(String line) {
-        // /dev/kfb/ctl is 0755 root:root; /dev/kfb/home is 0700 owned by com.veradroid.mini.
-        File target = (HOME_DIR.isDirectory() && HOME_DIR.canWrite())
-                ? new File(HOME_DIR, "settings.new")
-                : new File(CTL_DIR, "settings.new");
-        String pending = "";
-        if (target.isFile()) {
-            byte[] prev = readBytes(target, 65536);
-            if (prev != null && prev.length > 0) {
-                pending = new String(prev, StandardCharsets.UTF_8);
-                if (!pending.endsWith("\n")) pending += "\n";
-            }
-        }
-        byte[] data = (pending + line).getBytes(StandardCharsets.UTF_8);
-        return writeAtomic(target, data);
-    }
-
     private static boolean writeAtomic(File target, byte[] data) {
         File parent = target.getParentFile();
         if (parent == null) return false;
-        File tmp = new File(parent, target.getName() + ".tmp." + Process.myPid() + "." + System.nanoTime());
+        File tmp = new File(parent, target.getName() + ".tmp." + Process.myPid());
         FileOutputStream fos = null;
-        boolean ok = false;
         try {
             fos = new FileOutputStream(tmp);
             fos.write(data);
             fos.flush();
-            ok = true;
         } catch (Throwable e) {
-            Log.w(TAG, "writeAtomic(" + target.getPath() + ") failed: " + e);
+            Log.w(TAG, "writeAtomic failed: " + e);
+            tmp.delete();
             return false;
         } finally {
-            if (fos != null) {
-                try { fos.close(); } catch (Throwable ignored) {}
-            }
-            if (!ok) tmp.delete();
+            if (fos != null) { try { fos.close(); } catch (Throwable ignored) {} }
         }
         if (!tmp.renameTo(target)) {
             tmp.delete();
@@ -201,42 +224,16 @@ final class KfbBridge {
         return true;
     }
 
-    private static boolean writeCmd(String line) {
-        byte[] b = (line + "\n").getBytes(StandardCharsets.UTF_8);
+    private static void writeCmd(String line) {
         FileOutputStream fos = null;
         try {
             fos = new FileOutputStream(CMD_FIFO);
-            fos.write(b);
+            fos.write((line + "\n").getBytes(StandardCharsets.UTF_8));
             fos.flush();
-            return true;
         } catch (Throwable t) {
             Log.w(TAG, "writeCmd(" + line + ") failed: " + t);
-            return false;
         } finally {
-            if (fos != null) {
-                try { fos.close(); } catch (Throwable ignored) {}
-            }
-        }
-    }
-
-    private static byte[] readBytes(File file, int maxLen) {
-        FileInputStream fis = null;
-        try {
-            fis = new FileInputStream(file);
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[1024];
-            int n;
-            while ((n = fis.read(buf)) > 0) {
-                out.write(buf, 0, n);
-                if (out.size() >= maxLen) break;
-            }
-            return out.toByteArray();
-        } catch (Exception ignored) {
-            return null;
-        } finally {
-            if (fis != null) {
-                try { fis.close(); } catch (Exception ignored) {}
-            }
+            if (fos != null) { try { fos.close(); } catch (Throwable ignored) {} }
         }
     }
 
@@ -256,9 +253,7 @@ final class KfbBridge {
             }
         } catch (Exception ignored) {
         } finally {
-            if (br != null) {
-                try { br.close(); } catch (Exception ignored) {}
-            }
+            if (br != null) { try { br.close(); } catch (Exception ignored) {} }
         }
         return map;
     }
