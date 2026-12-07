@@ -7,11 +7,18 @@ import android.content.IntentFilter;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.os.BatteryManager;
+import android.os.FileObserver;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.TextView;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.FileReader;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -33,16 +40,97 @@ final class CornerHud {
     private static boolean onDesktop = true;
     private static int lastBat = -1;
     private static boolean lastCharging = false;
+    private static FileObserver panelObserver;
+    private static long lastPanelTriggerMs = 0L;
+    private static String lastPanelToken = "";
+    private static final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private CornerHud() {}
 
     static synchronized void init(Context ctx) {
         if (ctx == null) return;
         appCtx = ctx.getApplicationContext();
+        ensurePanelObserver();
         Map<String, String> set = KfbBridge.readSettings();
         enabled = !"0".equals(set.get("HUD_CORNER"));
         readInitialBattery();
         syncVisibility();
+    }
+
+    /**
+     * Zero-CPU Linux inotify listener on /dev/kfb/ctl/panel.req so top-swipe opens MiniPanelActivity
+     * directly in-process (~0.2s) without spawning a temporary `am start` JVM.
+     */
+    private static void ensurePanelObserver() {
+        if (panelObserver != null) return;
+        try {
+            File ctlDir = new File("/dev/kfb/ctl");
+            if (!ctlDir.isDirectory()) return;
+            panelObserver = new FileObserver(ctlDir.getAbsolutePath(),
+                    FileObserver.MOVED_TO | FileObserver.CLOSE_WRITE | FileObserver.CREATE) {
+                @Override
+                public void onEvent(int event, String path) {
+                    if (!"panel.req".equals(path)) return;
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            handlePanelRequest();
+                        }
+                    });
+                }
+            };
+            panelObserver.startWatching();
+        } catch (Throwable ignored) {
+            panelObserver = null;
+        }
+    }
+
+    private static void handlePanelRequest() {
+        if (appCtx == null) return;
+        String token = readTrimmed(new File("/dev/kfb/ctl/panel.req"));
+        long now = System.currentTimeMillis();
+        if (!token.isEmpty() && token.equals(lastPanelToken)) return;
+        if (now - lastPanelTriggerMs < 350L) return;
+        lastPanelTriggerMs = now;
+        lastPanelToken = token;
+        if (!token.isEmpty()) {
+            writeAck(token);
+        }
+        try {
+            Intent i = new Intent(appCtx, MiniPanelActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+                    | Intent.FLAG_ACTIVITY_NEW_DOCUMENT
+                    | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            appCtx.startActivity(i);
+        } catch (Throwable ignored) {}
+    }
+
+    private static String readTrimmed(File f) {
+        BufferedReader br = null;
+        try {
+            if (!f.exists()) return "";
+            br = new BufferedReader(new FileReader(f));
+            String s = br.readLine();
+            return s != null ? s.trim() : "";
+        } catch (Throwable ignored) {
+            return "";
+        } finally {
+            if (br != null) try { br.close(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private static void writeAck(String token) {
+        FileOutputStream fos = null;
+        try {
+            File ack = new File("/dev/kfb/home/panel.ack");
+            fos = new FileOutputStream(ack, false);
+            fos.write((token + "\n").getBytes("UTF-8"));
+            fos.flush();
+        } catch (Throwable ignored) {
+        } finally {
+            if (fos != null) try { fos.close(); } catch (Throwable ignored) {}
+        }
     }
 
     static synchronized void setOnDesktop(Context ctx, boolean desktop) {

@@ -165,11 +165,14 @@ wifi_dis() {
         | sed -n "s/^[[:space:]]*$1 = (\([0-9]*\)).*/\1/p" | head -1
 }
 wifi_state() {
-    _wa=$(lipc-get-prop com.lab126.cmd wirelessEnable 2>/dev/null)
-    _wd=$(wifi_dis wifi)
-    if [ -n "$_wd" ]; then [ "$_wd" = 0 ] && _ww=1 || _ww=0; else _ww=${_wa:-1}; fi
-    [ "$_wa" = 0 ] && _ww=0
-    echo "$_ww"
+    # Instant zero-fork /sys check (avoids 10s com.lab126.cmd -> frozen volumd D-Bus timeout!)
+    [ -d /sys/class/net/wlan0 ] || { echo 0; return 0; }
+    _wf_fl=$(cat /sys/class/net/wlan0/flags 2>/dev/null)
+    case "$_wf_fl" in
+        '') echo 1 ;;
+        *[13579bdfBDF]) echo 1 ;;
+        *) echo 0 ;;
+    esac
 }
 wifi_set() {
     if [ "$1" = 0 ]; then

@@ -618,12 +618,25 @@ cmd_listen() {
             scanapks)
                 ( install_pending_apks; status_write ) </dev/null >>"$LOG" 2>&1 3>&- & ;;
             panel)
-                ( sync_dual_apps
-                  media_lists_publish
-                  status_write
-                  # 0x18080000 = FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_MULTIPLE_TASK | FLAG_ACTIVITY_NEW_DOCUMENT
-                  # Opens floating translucent panel directly OVER WeRead/EinkBro without pulling KioskActivity desktop to front!
-                  adb_sh_t 10 "am start -f 0x18080000 -n ${PANEL_COMPONENT:-com.veradroid.mini/.MiniPanelActivity}" >/dev/null 2>&1 ) </dev/null >/dev/null 2>&1 3>&- & ;;
+                # Instant ~0.2s panel: notify resident MiniStub via inotify (zero JVM spawn, zero blocking);
+                # refresh status & font/wallpaper lists asynchronously in parallel; fallback to am start only if MiniStub was killed.
+                _vd_uniq _pts
+                ( status_write; media_lists_publish ) </dev/null >/dev/null 2>&1 3>&- &
+                (
+                    if pidof com.veradroid.mini >/dev/null 2>&1 && [ -d "$X/ctl" ]; then
+                        printf '%s\n' "$_pts" > "$X/ctl/panel.req.tmp" 2>/dev/null \
+                            && chmod 644 "$X/ctl/panel.req.tmp" 2>/dev/null \
+                            && mv -f "$X/ctl/panel.req.tmp" "$X/ctl/panel.req" 2>/dev/null
+                        _i=0
+                        while [ $_i -lt 5 ]; do
+                            usleep 100000 2>/dev/null || sleep 1
+                            [ "$(cat "$X/home/panel.ack" 2>/dev/null)" = "$_pts" ] && exit 0
+                            _i=$((_i + 1))
+                        done
+                    fi
+                    # Fallback if MiniStub process wasn't resident
+                    adb_sh_t 10 "am start -f 0x18080000 -n ${PANEL_COMPONENT:-com.veradroid.mini/.MiniPanelActivity}" >/dev/null 2>&1
+                ) </dev/null >/dev/null 2>&1 3>&- & ;;
         esac
     done
 }

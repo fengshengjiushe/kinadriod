@@ -55,7 +55,6 @@ public class MiniPanelActivity extends Activity {
     private TextView btnFont;
     private TextView btnSaver;
     private TextView btnOpt;
-    private LinearLayout appRow;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -134,11 +133,7 @@ public class MiniPanelActivity extends Activity {
         rLight.addView(btnLightToggle, tlp);
         card.addView(rLight);
 
-        // Row 1: Home + Quick App Switcher
-        appRow = makeRow(10);
-        card.addView(appRow);
-
-        // Row 2: Refresh & Smooth mode
+        // Row 1: Refresh & Smooth mode
         LinearLayout rMode = makeRow(10);
         TextView btnFull = FlatUi.makeBtn(this, "清残影", false);
         FlatUi.attachPressInvert(this, btnFull);
@@ -253,14 +248,24 @@ public class MiniPanelActivity extends Activity {
         addEqual(rExtra, btnWifi, btnBt, btnFont, btnSaver, btnOpt, btnUninst);
         card.addView(rExtra);
 
-        // Row 4: Return to Kindle (rests white, flashes black only while pressed)
+        // Row 3: Return to Desktop & Return to Kindle side-by-side (rest white, flash black while pressed)
         LinearLayout rSys = makeRow(12);
+        TextView btnHome = FlatUi.makeBtn(this, "回到桌面", false);
+        FlatUi.attachPressInvert(this, btnHome);
+        btnHome.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Intent homeIntent = new Intent(MiniPanelActivity.this, KioskActivity.class);
+                homeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                startActivity(homeIntent);
+                closePanel();
+            }
+        });
         TextView btnKindle = FlatUi.makeBtn(this, "返回 Kindle 书架", false);
         FlatUi.attachPressInvert(this, btnKindle);
         btnKindle.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { KfbBridge.sendCmd("exit"); closePanel(); }
         });
-        addEqual(rSys, btnKindle);
+        addEqual(rSys, btnHome, btnKindle);
         card.addView(rSys);
 
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(
@@ -268,9 +273,17 @@ public class MiniPanelActivity extends Activity {
         backdrop.addView(card, cp);
         setContentView(backdrop);
 
-        KfbBridge.sendCmd("status");
         loadState();
         refreshUi();
+        KfbBridge.sendCmd("status");
+        h.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!isFinishing()) {
+                    loadState();
+                    refreshUi();
+                }
+            }
+        }, 350L);
     }
 
     private void loadState() {
@@ -304,36 +317,6 @@ public class MiniPanelActivity extends Activity {
         lightBar.setLevel(lightLevel);
         btnLightToggle.setText(lightLevel > 0 ? "关灯" : "开灯");
         FlatUi.styleBtn(this, btnLightToggle, lightLevel > 0);
-
-        appRow.removeAllViews();
-        List<TextView> btns = new ArrayList<TextView>();
-        TextView btnHome = FlatUi.makeBtn(this, "回到桌面", false);
-        FlatUi.attachPressInvert(this, btnHome);
-        btnHome.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Intent h = new Intent(MiniPanelActivity.this, KioskActivity.class);
-                h.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-                startActivity(h);
-                closePanel();
-            }
-        });
-        btns.add(btnHome);
-        if (userApps != null) {
-            for (int i = 0; i < userApps.size() && btns.size() < 4; i++) {
-                final String pkg = userApps.get(i);
-                if (KfbBridge.PKG_VERAIME.equals(pkg)) continue;
-                TextView b = FlatUi.makeBtn(this, KfbBridge.getAppLabel(this, pkg), false);
-                FlatUi.attachPressInvert(this, b);
-                b.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        KfbBridge.sendCmd("launch " + pkg);
-                        closePanel();
-                    }
-                });
-                btns.add(b);
-            }
-        }
-        addEqual(appRow, btns.toArray(new TextView[btns.size()]));
 
         FlatUi.styleBtn(this, btnClear, smoothMode == 2 || smoothMode == 3);
         FlatUi.styleBtn(this, btnFast, smoothMode == 1 || smoothMode == 4);
