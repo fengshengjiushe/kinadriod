@@ -620,11 +620,12 @@ cmd_listen() {
             scanapks)
                 ( install_pending_apks; status_write ) </dev/null >>"$LOG" 2>&1 3>&- & ;;
             panel)
-                # Fast crisp panel: brief 220ms wait for finger lift, then instant inotify launch (zero fade-in, pure jet-black!)
+                # Wait 480ms (> finger-lift ~200ms + KFB_SCROLLDELAY=150ms) so veradroid-epd has 100% exited 1-bit A2 drag mode,
+                # then open via inotify directly in crisp 16-level grayscale with ZERO flash & ZERO broken pixels!
                 _vd_uniq _pts
                 ( status_write; media_lists_publish ) </dev/null >/dev/null 2>&1 3>&- &
                 (
-                    usleep 220000 2>/dev/null || true
+                    usleep 480000 2>/dev/null || true
                     if pidof com.veradroid.mini >/dev/null 2>&1 && [ -d "$X/ctl" ]; then
                         printf '%s\n' "$_pts" > "$X/ctl/panel.req.tmp" 2>/dev/null \
                             && chmod 644 "$X/ctl/panel.req.tmp" 2>/dev/null \
