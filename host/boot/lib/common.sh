@@ -211,10 +211,13 @@ bt_available() {
         return 0
     fi
     _hb=0
-    if [ -d /sys/class/bluetooth/hci0 ] || [ -f /etc/upstart/btfd.conf ] || [ -f /etc/upstart/btmd.conf ] || [ -f /etc/upstart/bluetoothd.conf ]; then
+    # Only check real kernel Bluetooth adapter (do NOT check /etc/upstart/btfd.conf which Amazon ships even on non-BT KV!)
+    if [ -d /sys/class/bluetooth/hci0 ] || ls /sys/class/bluetooth/hci* >/dev/null 2>&1; then
         _hb=1
-    elif vd_timeout 2 lipc-probe com.lab126.btfd >/dev/null 2>&1; then
-        _hb=1
+    else
+        for _rf in /sys/class/rfkill/rfkill*/type; do
+            [ -r "$_rf" ] && [ "$(cat "$_rf" 2>/dev/null)" = bluetooth ] && { _hb=1; break; }
+        done
     fi
     [ -n "${W:-}" ] && [ -d "$W" ] && echo "$_hb" > "$W/hasbt" 2>/dev/null || true
     echo "$_hb"

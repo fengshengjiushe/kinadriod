@@ -64,6 +64,10 @@ public class MiniPanelActivity extends Activity {
             w.setBackgroundDrawableResource(android.R.color.transparent);
             w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+            WindowManager.LayoutParams wlp = w.getAttributes();
+            wlp.alpha = 1.0f;
+            wlp.windowAnimations = 0;
+            w.setAttributes(wlp);
         }
 
         FrameLayout backdrop = new FrameLayout(this);
@@ -87,8 +91,9 @@ public class MiniPanelActivity extends Activity {
         // Header status
         txtInfo = new TextView(this);
         txtInfo.setTextColor(Color.BLACK);
-        txtInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        txtInfo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         txtInfo.setTypeface(Typeface.DEFAULT_BOLD);
+        txtInfo.getPaint().setFakeBoldText(true);
         card.addView(txtInfo);
 
         // Row 0: Pure Flat E-Ink Backlight Progress Bar (NO 3D SeekBar!)

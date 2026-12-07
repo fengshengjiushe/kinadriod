@@ -47,8 +47,9 @@ final class FlatUi {
         tv.setText(text);
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(true);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.getPaint().setFakeBoldText(true);
         tv.setPadding(dp(ctx, 8), dp(ctx, 10), dp(ctx, 8), dp(ctx, 10));
         styleBtn(ctx, tv, active);
         return tv;
@@ -118,8 +119,9 @@ final class FlatUi {
             pTick.setColor(Color.BLACK);
             pTick.setStrokeWidth(Math.max(1, dp(ctx, 1)));
             pText.setTextSize(TypedValue.applyDimension(
-                    TypedValue.COMPLEX_UNIT_SP, 13, ctx.getResources().getDisplayMetrics()));
+                    TypedValue.COMPLEX_UNIT_SP, 14, ctx.getResources().getDisplayMetrics()));
             pText.setTypeface(Typeface.DEFAULT_BOLD);
+            pText.setFakeBoldText(true);
             pText.setAntiAlias(true);
             pText.setTextAlign(Paint.Align.CENTER);
         }
