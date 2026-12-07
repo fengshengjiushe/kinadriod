@@ -652,7 +652,7 @@ host_oom_protect() {
 }
 
 var_guard() {
-    _vu=$(df -k /var 2>/dev/null | awk 'NR==2{sub("%","",$5); print $5+0}')
+    _vu=$(df -Pk /var 2>/dev/null | awk 'NR==2{sub("%","",$5); print $5+0; exit}')
     [ "${_vu:-0}" -ge 70 ] 2>/dev/null || return 0
     for _f in $(ls /var/tmp/fm-out-[0-9]* 2>/dev/null | head -n 40); do
         rm -f "$_f" 2>/dev/null

@@ -3,7 +3,9 @@
 # Name: kinadriod 一键升级迁移
 # Author: kinadriod
 # DontUseFBInk
-# One-tap migration: merges upstream veradroid-mini runtime (bin/kmod/sys.img) into single kinadriod/ folder.
+# One-tap migration: merges upstream veradroid-mini runtime (bin/kmod/sys.img/system.sqsh) into single kinadriod/ folder.
+
+kin_migrate_main() {
 PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH
 export PATH
 
@@ -18,12 +20,12 @@ say() {
     if command -v eips >/dev/null 2>&1; then
         eips -c >/dev/null 2>&1 || true
         eips 2 8 "$1" >/dev/null 2>&1 || true
-        [ -n "$2" ] && eips 2 10 "$2" >/dev/null 2>&1 || true
-        [ -n "$3" ] && eips 2 12 "$3" >/dev/null 2>&1 || true
+        [ -n "${2:-}" ] && eips 2 10 "$2" >/dev/null 2>&1 || true
+        [ -n "${3:-}" ] && eips 2 12 "$3" >/dev/null 2>&1 || true
     fi
 }
 
-say "kinadriod v1.0.0" "Migrating runtime files..." "Please wait..."
+say "kinadriod v1.2.1" "Migrating runtime files..." "Please wait..."
 
 # Stop any running instance first
 [ -f "$OLD/boot/stop.sh" ] && sh "$OLD/boot/stop.sh" >/dev/null 2>&1 || true
@@ -45,7 +47,7 @@ if [ -d "$OLD" ]; then
             done
         fi
     done
-    for _meta in build kmod.id kmod.sets manifest.json user0.xml version; do
+    for _meta in build kmod.id kmod.sets manifest.json user0.xml version system.sqsh libandroid_runtime.so; do
         [ -f "$OLD/$_meta" ] && [ ! -f "$NEW/$_meta" ] && mv -f "$OLD/$_meta" "$NEW/$_meta" 2>/dev/null || true
     done
     # Migrate any user fonts / screensavers / apks from old folders
@@ -73,22 +75,27 @@ fi
 # Ensure MiniStub.apk is present in both apps/ and bin/
 [ -f "$NEW/apps/MiniStub.apk" ] && cp -f "$NEW/apps/MiniStub.apk" "$NEW/bin/MiniStub.apk" 2>/dev/null || true
 
-# Clean old launchers & KUAL extension
-rm -f /mnt/us/documents/VeraDroid-Mini.sh /mnt/base-us/documents/VeraDroid-Mini.sh 2>/dev/null || true
-rm -rf /mnt/us/documents/VeraDroid-Mini.sh.sdr /mnt/base-us/documents/VeraDroid-Mini.sh.sdr /mnt/us/extensions/VeraDroid-Mini /mnt/base-us/extensions/VeraDroid-Mini 2>/dev/null || true
-
-# Ensure kinadriod bookshelf launcher exists
+# Ensure kinadriod bookshelf launcher exists FIRST before removing old launchers
 if [ -f "$NEW/entries/kinadriod.sh" ]; then
     cp -f "$NEW/entries/kinadriod.sh" /mnt/us/documents/kinadriod.sh 2>/dev/null || true
     chmod 755 /mnt/us/documents/kinadriod.sh 2>/dev/null || true
 fi
 
+# Clean old launchers & KUAL extension
+rm -f /mnt/us/documents/VeraDroid-Mini.sh /mnt/base-us/documents/VeraDroid-Mini.sh 2>/dev/null || true
+rm -rf /mnt/us/documents/VeraDroid-Mini.sh.sdr /mnt/base-us/documents/VeraDroid-Mini.sh.sdr /mnt/us/extensions/VeraDroid-Mini /mnt/base-us/extensions/VeraDroid-Mini 2>/dev/null || true
+
 if [ -f "$NEW_IMG" ] && [ -x "$NEW/bin/veradroid-epd" ]; then
-    say "kinadriod v1.0.0 ready!" "Tap 'kinadriod' in your library." "Migration script cleaned up."
-    # Remove self so bookshelf stays clean
+    say "kinadriod v1.2.1 ready!" "Tap 'kinadriod' in your library." "Migration script cleaned up."
+    # Safe to delete self now because kin_migrate_main() is already parsed into RAM
     rm -f "$0" /mnt/us/documents/kinadriod-Migrate.sh /mnt/base-us/documents/kinadriod-Migrate.sh 2>/dev/null || true
+    rm -rf /mnt/us/documents/kinadriod-Migrate.sh.sdr /mnt/base-us/documents/kinadriod-Migrate.sh.sdr 2>/dev/null || true
 else
-    say "Base package missing!" "Install veradroid-mini base first," "then run this migration again."
+    say "Base package missing!" "Please use standalone kinadriod zip" "for your Kindle model."
 fi
 sleep 4
-exit 0
+return 0
+}
+
+kin_migrate_main "$@"
+exit $?

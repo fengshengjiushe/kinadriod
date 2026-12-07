@@ -72,16 +72,23 @@ esac
 echo "[install] kernel=$KREL family=$FAM"
 say "正在准备安装 kinadriod v$KIN_VER ($FAM)..." "Preparing kinadriod v$KIN_VER ($FAM)..."
 
-# 2. Locate offline kinadriod-bundle-*.tar.gz
+# 2. Locate offline kinadriod-bundle-$FAM.tar.gz (strict family guard prevents wrong-arch install!)
 BUNDLE=
+WRONG_BUNDLE=
 for _dir in /mnt/base-us /mnt/us "$VD" "$SCRIPT_DIR" /mnt/us/documents /mnt/base-us/documents; do
     [ -d "$_dir" ] || continue
-    for _cand in "$_dir"/kinadriod-bundle-"$FAM"*.tar.gz "$_dir"/kinadriod-bundle-*.tar.gz; do
+    for _cand in "$_dir"/kinadriod-bundle-"$FAM"*.tar.gz; do
         [ -f "$_cand" ] || continue
         BUNDLE=$_cand
         break 2
     done
+    for _cand in "$_dir"/kinadriod-bundle-*.tar.gz; do
+        [ -f "$_cand" ] && [ -z "$WRONG_BUNDLE" ] && WRONG_BUNDLE=$_cand
+    done
 done
+if [ -z "$BUNDLE" ] && [ -n "$WRONG_BUNDLE" ]; then
+    die "离线包型号不匹配：当前设备需要 $FAM 包，检测到的是 ${WRONG_BUNDLE##*/}，请下载对应 $FAM 版本" "Wrong bundle family: need $FAM, got ${WRONG_BUNDLE##*/}"
+fi
 [ -n "$BUNDLE" ] && [ -f "$BUNDLE" ] || die "找不到离线安装文件 kinadriod-bundle-$FAM.tar.gz，请确认已完整解压压缩包到 Kindle 根目录" "Missing kinadriod-bundle-$FAM.tar.gz"
 echo "[install] bundle=$BUNDLE"
 
@@ -264,7 +271,8 @@ if [ -n "$SQSH_ENTRY" ] && ! grep -qw squashfs /proc/filesystems 2>/dev/null; th
 fi
 
 rm -rf "$SYS/rootfs.old" "$SYS/system.sqsh.new" "$SYS/data/dalvik-cache"/* 2>/dev/null || true
-_sys_free_kb=$(df -k "$SYS" 2>/dev/null | awk 'NR==2{print $4}' || echo 0)
+_sys_free_kb=$(df -Pk "$SYS" 2>/dev/null | awk 'NR==2{print $4; exit}' || echo 0)
+[ -n "$_sys_free_kb" ] || _sys_free_kb=$(df -k "$SYS" 2>/dev/null | awk 'NR==2{print $4; exit}' || echo 0)
 [ "${_sys_free_kb:-0}" -lt 358400 ] && [ -f "$SYS/vdswap.img" ] && rm -f "$SYS/vdswap.img" 2>/dev/null || true
 
 if [ -n "$SQSH_ENTRY" ]; then
