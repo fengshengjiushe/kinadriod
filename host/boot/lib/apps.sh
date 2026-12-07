@@ -570,7 +570,12 @@ cmd_listen() {
             status)  media_lists_publish; status_write ;;
             apply)   settings_apply ;;
             light)   case "$_arg" in [0-9]|[0-9][0-9]) light_set "$_arg" ;; esac ;;
-            wifi)    case "$_arg" in 0|1) wifi_set "$_arg"; status_write ;; esac ;;
+            wifi)
+                case "$_arg" in 0|1)
+                    # Optimistically update status file immediately so reopening panel reflects user toggle right away
+                    [ -f "$X/ctl/status" ] && sed "s/^wifi=.*/wifi=$_arg/" "$X/ctl/status" > "$X/ctl/status.w" 2>/dev/null && mv -f "$X/ctl/status.w" "$X/ctl/status" 2>/dev/null || true
+                    ( wifi_set "$_arg"; sleep 2; status_write ) </dev/null >/dev/null 2>&1 3>&- & ;;
+                esac ;;
             bt)      case "$_arg" in 0|1) bt_set "$_arg"; status_write ;; esac ;;
             home)
                 ( [ -d "$X" ] && printf 'com.veradroid.mini\n' > "$X/fg" 2>/dev/null || true
@@ -615,11 +620,12 @@ cmd_listen() {
             scanapks)
                 ( install_pending_apks; status_write ) </dev/null >>"$LOG" 2>&1 3>&- & ;;
             panel)
-                # Instant ~0.2s panel: notify resident MiniStub via inotify (zero JVM spawn, zero blocking);
-                # refresh status & font/wallpaper lists asynchronously in parallel; fallback to am start only if MiniStub was killed.
+                # Instant ~0.2s crisp panel: wait 180ms for top-swipe finger lift (exits blurry A2 drag mode without black flash!),
+                # then notify resident MiniStub via inotify (zero JVM spawn, zero flash, single crisp GL16 pass).
                 _vd_uniq _pts
                 ( status_write; media_lists_publish ) </dev/null >/dev/null 2>&1 3>&- &
                 (
+                    usleep 180000 2>/dev/null || true
                     if pidof com.veradroid.mini >/dev/null 2>&1 && [ -d "$X/ctl" ]; then
                         printf '%s\n' "$_pts" > "$X/ctl/panel.req.tmp" 2>/dev/null \
                             && chmod 644 "$X/ctl/panel.req.tmp" 2>/dev/null \
@@ -627,19 +633,12 @@ cmd_listen() {
                         _i=0
                         while [ $_i -lt 5 ]; do
                             usleep 100000 2>/dev/null || sleep 1
-                            if [ "$(cat "$X/home/panel.ack" 2>/dev/null)" = "$_pts" ]; then
-                                # Let swipe finger lift & A2 drag mode settle, then force crisp GL16/GC16 redraw!
-                                usleep 260000 2>/dev/null || true
-                                epd_send REDRAW >/dev/null 2>&1 || true
-                                exit 0
-                            fi
+                            [ "$(cat "$X/home/panel.ack" 2>/dev/null)" = "$_pts" ] && exit 0
                             _i=$((_i + 1))
                         done
                     fi
                     # Fallback if MiniStub process wasn't resident
                     adb_sh_t 10 "am start -f 0x18080000 -n ${PANEL_COMPONENT:-com.veradroid.mini/.MiniPanelActivity}" >/dev/null 2>&1
-                    usleep 300000 2>/dev/null || true
-                    epd_send REDRAW >/dev/null 2>&1 || true
                 ) </dev/null >/dev/null 2>&1 3>&- & ;;
         esac
     done

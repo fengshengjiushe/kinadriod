@@ -251,7 +251,6 @@ public class MiniPanelActivity extends Activity {
                 if (!isFinishing()) {
                     loadState();
                     refreshUi();
-                    KfbBridge.sendCmd("redraw");
                 }
             }
         }, 320L);
