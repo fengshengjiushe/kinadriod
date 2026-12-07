@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Minimal gesture action dispatcher called by veradroid-input
 # Supports: panel (top pull-down), kindle (BL hold), switch (BR hold), clear, invert, light, poke
-VD=${VD:-/mnt/base-us/veradroid-mini}
-W=/dev/shm/veradroid-mini
+VD=${VD:-/mnt/base-us/kinadriod}
+W=/dev/shm/kinadriod
 X=$W/kfb
-SYS=/mnt/base-us/system/veradroid-mini
+SYS=/mnt/base-us/system/kinadriod
 
 # Fast path for touch poke (zero config sourcing, zero extra forks!)
 if [ "$1" = poke ]; then

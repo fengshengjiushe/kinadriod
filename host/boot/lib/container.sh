@@ -67,20 +67,18 @@ hwc_prepare() {
 }
 
 media_lists_publish() {
-    mkdir -p "$KIN_USER/fonts" "$KIN_USER/screensaver" "$KIN_USER/apks" 2>/dev/null || true
+    mkdir -p "$VD/fonts" "$VD/screensaver" "$VD/apks" 2>/dev/null || true
     [ -d "$X/ctl" ] || return 0
     _fl=$X/ctl/fonts.list.tmp
     : > "$_fl"
-    for _fd in "$KIN_USER/fonts" "$VD/fonts"; do
-        [ -d "$_fd" ] || continue
-        for _f in "$_fd"/*; do
+    if [ -d "$VD/fonts" ]; then
+        for _f in "$VD/fonts"/*; do
             [ -f "$_f" ] || continue
             case "$_f" in *.[tT][tT][fF]|*.[oO][tT][fF]|*.[tT][tT][cC])
-                _entry="/sdcard/Fonts/${_f##*/}"
-                grep -Fxq "$_entry" "$_fl" 2>/dev/null || printf '%s\n' "$_entry" >> "$_fl" ;;
+                printf '/sdcard/Fonts/%s\n' "${_f##*/}" >> "$_fl" ;;
             esac
         done
-    done
+    fi
     if [ -d /usr/java/lib/fonts ]; then
         for _f in /usr/java/lib/fonts/*; do
             [ -f "$_f" ] || continue
@@ -93,16 +91,15 @@ media_lists_publish() {
 
     _sl=$X/ctl/savers.list.tmp
     : > "$_sl"
-    for _sd in "$KIN_USER/screensaver" "$VD/screensaver"; do
-        [ -d "$_sd" ] || continue
-        for _f in "$_sd"/*; do
+    if [ -d "$VD/screensaver" ]; then
+        for _f in "$VD/screensaver"/*; do
             [ -f "$_f" ] || continue
             case "${_f##*/}" in default.png|default.PNG) continue ;; esac
             case "$_f" in *.[pP][nN][gG]|*.[jJ][pP][gG]|*.[jJ][pP][eE][gG]|*.[bB][mM][pP])
-                grep -Fxq "${_f##*/}" "$_sl" 2>/dev/null || printf '%s\n' "${_f##*/}" >> "$_sl" ;;
+                printf '%s\n' "${_f##*/}" >> "$_sl" ;;
             esac
         done
-    done
+    fi
     chmod 644 "$_sl" 2>/dev/null && mv -f "$_sl" "$X/ctl/savers.list" 2>/dev/null || rm -f "$_sl"
 }
 
@@ -457,20 +454,12 @@ run_in_ns() {
     mkdir -p "$R/data/cache" "$R/data/media/0/Books" "$R/data/media/0/Download" "$R/data/local/tmp"
     chmod 777 "$R/data/media" "$R/data/media/0" "$R/data/media/0/Books" "$R/data/media/0/Download" "$R/data/local/tmp" 2>/dev/null
     upload_dir_fix 2>/dev/null
-    # Expose Kindle built-in fonts, user custom fonts & screensaver wallpapers (kinadriod/ preferred, veradroid-mini/ compatible)
+    # Expose Kindle built-in fonts, user custom fonts & screensaver wallpapers (single kinadriod/ folder)
     mkdir -p "$R/data/media/0/KindleFonts" "$R/data/media/0/Fonts" "$R/data/media/0/Screensaver"
     [ -d /usr/java/lib/fonts ] && mount --bind /usr/java/lib/fonts "$R/data/media/0/KindleFonts"
-    mkdir -p "$KIN_USER/fonts" "$KIN_USER/screensaver" "$KIN_USER/apks" 2>/dev/null || true
-    if [ -d "$KIN_USER/fonts" ]; then
-        mount --bind "$KIN_USER/fonts" "$R/data/media/0/Fonts"
-    elif [ -d "$VD/fonts" ]; then
-        mount --bind "$VD/fonts" "$R/data/media/0/Fonts"
-    fi
-    if [ -d "$KIN_USER/screensaver" ]; then
-        mount --bind "$KIN_USER/screensaver" "$R/data/media/0/Screensaver"
-    elif [ -d "$VD/screensaver" ]; then
-        mount --bind "$VD/screensaver" "$R/data/media/0/Screensaver"
-    fi
+    mkdir -p "$VD/fonts" "$VD/screensaver" "$VD/apks" 2>/dev/null || true
+    [ -d "$VD/fonts" ] && mount --bind "$VD/fonts" "$R/data/media/0/Fonts"
+    [ -d "$VD/screensaver" ] && mount --bind "$VD/screensaver" "$R/data/media/0/Screensaver"
     chmod 777 "$R/data/media/0/Fonts" "$R/data/media/0/Screensaver" 2>/dev/null
     sysfont_mount
     hosts_mount

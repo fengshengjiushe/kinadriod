@@ -125,10 +125,10 @@ framework_stop() {
 }
 
 launcher_ensure() {
-    [ -f "$VD/entries/VeraDroid-Mini.sh" ] || return 0
+    [ -f "$VD/entries/kinadriod.sh" ] || return 0
     for _d in /mnt/base-us/documents /mnt/us/documents; do
-        [ -d "$_d" ] && [ ! -f "$_d/VeraDroid-Mini.sh" ] && \
-            cp -f "$VD/entries/VeraDroid-Mini.sh" "$_d/VeraDroid-Mini.sh" 2>/dev/null && chmod 755 "$_d/VeraDroid-Mini.sh" 2>/dev/null
+        [ -d "$_d" ] && [ ! -f "$_d/kinadriod.sh" ] && \
+            cp -f "$VD/entries/kinadriod.sh" "$_d/kinadriod.sh" 2>/dev/null && chmod 755 "$_d/kinadriod.sh" 2>/dev/null
     done
 }
 

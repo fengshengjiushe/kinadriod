@@ -187,7 +187,7 @@ apk_install_file() { # $1 = host path to apk
 install_pending_apks() {
     _did=0
     _seen=" "
-    for _dir in "$KIN_USER/apks" /mnt/us/kinadriod/apks /mnt/us/veradroid-mini-apks /mnt/us/documents/veradroid-mini-apks "$VD/apps" "$SYS/preinstall"; do
+    for _dir in "$VD/apks" /mnt/us/kinadriod/apks "$VD/apps" "$SYS/preinstall"; do
         [ -d "$_dir" ] && [ ! -L "$_dir" ] || continue
         for _apk in "$_dir"/*.apk; do
             [ -f "$_apk" ] || continue
@@ -485,7 +485,7 @@ after_boot() {
     fi
     chmod 644 "$SYS/data/local/tmp/webview-command-line" 2>/dev/null
 
-    # Install any APKs dropped in /mnt/us/veradroid-mini-apks/
+    # Install any APKs dropped in kinadriod/apks/
     install_pending_apks
     ensure_vera_ime
     weread_slim_once
@@ -513,7 +513,7 @@ after_boot() {
 }
 
 # --- Host Exit / Stop / Restart ---
-log_release() { exec >>/tmp/veradroid-mini-stop.log 2>&1; }
+log_release() { exec >>/tmp/kinadriod-stop.log 2>&1; }
 do_stop() { t "stop requested"; log_release; sh "$VD/boot/stop.sh" >/dev/null 2>&1; exit 0; }
 do_restart() {
     t "restart requested"; touch "$W/restarting"

@@ -20,7 +20,7 @@ settings_load
 if [ "$1" = "--in-ns" ]; then run_in_ns "$2" "$3" "$4"; exit 1; fi
 if [ "$1" = "--in-chroot" ]; then HOSTNS=1 run_in_ns "$2" "$3" "$4"; exit 1; fi
 if [ "$1" = "--exit" ]; then
-    exec >>/tmp/veradroid-mini-stop.log 2>&1
+    exec >>/tmp/kinadriod-stop.log 2>&1
     do_exit; exit 0
 fi
 
@@ -28,7 +28,7 @@ fi
 [ -f "$LOG" ] && [ "$(wc -c < "$LOG" 2>/dev/null || echo 0)" -gt 262144 ] && \
     tail -c 131072 "$LOG" > "$LOG.tmp" 2>/dev/null && mv -f "$LOG.tmp" "$LOG"
 if ( : >>"$LOG" ) 2>/dev/null; then exec >>"$LOG" 2>&1
-else exec >>/tmp/veradroid-mini-start.log 2>&1; fi
+else exec >>/tmp/kinadriod-start.log 2>&1; fi
 
 if [ -z "${VERADROID_DETACHED:-}" ]; then
     echo 0 > /proc/$$/oom_score_adj 2>/dev/null

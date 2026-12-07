@@ -48,12 +48,19 @@
 
 ---
 
-## 快速部署（基于已安装 VeraDroid Mini 的设备）
+## 快速部署（单目录极简结构 `kinadriod/`）
 
-1. 先按上游 [xyc0677/veradroid-mini](https://github.com/xyc0677/veradroid-mini) 完成基础运行环境安装。
-2. 将本仓库 `host/boot/`、`host/models/`、`host/entries/` 同步至 Kindle 的 `/mnt/us/veradroid-mini/` 对应目录（所有 `.sh` / `.conf` 须保持 Unix `LF` 换行）。
-3. 按 `android/MiniStub/build.sh` 编译并以 AOSP platform 密钥签名生成 `MiniStub.apk`，放入 `/mnt/us/veradroid-mini/apps/MiniStub.apk`。
-4. 启动 Kindle 书架中的 `kinadriod` 入口即可使用；将自备字体放入 `kinadriod/fonts/`，息屏壁纸放入 `kinadriod/screensaver/`，自选软件 `.apk` 放入 `kinadriod/apks/`。
+所有系统文件、镜像、字体、壁纸与安装包全部统一收拢在 Kindle U 盘的**单个 `kinadriod/` 文件夹**内，U 盘根目录干净整洁：
+- `kinadriod/kinadriod-sys.img`：Android 7.1 系统镜像
+- `kinadriod/apks/`：拖入任意自选软件 `.apk` 自动安装
+- `kinadriod/fonts/`：拖入 `.ttf` / `.otf` / `.ttc` 自定义全局字体
+- `kinadriod/screensaver/`：拖入透明 PNG / JPG 息屏壁纸
+- `documents/kinadriod.sh`：Kindle 书架启动入口
+
+1. 将底层运行文件（`bin/`、`kmod/`、`kinadriod-sys.img`）与本仓库的 `host/boot/`、`host/models/`、`host/entries/` 放入 Kindle U 盘的 `kinadriod/` 目录（所有 `.sh` / `.conf` 须保持 Unix `LF` 换行）。
+2. 按 `android/MiniStub/build.sh` 编译并以 AOSP platform 密钥签名生成 `MiniStub.apk`，放入 `kinadriod/apps/MiniStub.apk`。
+3. 将 `host/entries/kinadriod.sh` 复制到 Kindle U 盘 `documents/kinadriod.sh`。
+4. 在 Kindle 书架点击 `kinadriod` 即可启动。
 
 ---
 

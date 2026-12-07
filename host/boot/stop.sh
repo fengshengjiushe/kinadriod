@@ -16,9 +16,9 @@ if [ -n "$STALE" ] && [ ! -f "$W/pid" ] && [ ! -d "$W/kfb" ] && [ ! -d "$FZ" ] &
     exit 0
 fi
 
-[ -z "$STALE" ] && { echo $$ > /tmp/veradroid-mini-stop.pid; trap 'rm -f /tmp/veradroid-mini-stop.pid' EXIT; }
+[ -z "$STALE" ] && { echo $$ > /tmp/kinadriod-stop.pid; trap 'rm -f /tmp/kinadriod-stop.pid' EXIT; }
 
-# Log exact session battery drain into USB-visible veradroid-mini/logs/battery.log
+# Log exact session battery drain into USB-visible kinadriod/logs/battery.log
 if [ -z "$STALE" ] && [ -z "$RS" ] && [ -f "$W/bat.start" ]; then
     read -r _bt0 _bb0 < "$W/bat.start" 2>/dev/null
     _bt1=$(date +%s 2>/dev/null)

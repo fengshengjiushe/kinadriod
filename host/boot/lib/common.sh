@@ -3,15 +3,17 @@
 PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH
 export PATH
 
-VD=${VD:-/mnt/base-us/veradroid-mini}
-KIN_USER=${KIN_USER:-/mnt/base-us/kinadriod}
-SYS=/mnt/base-us/system/veradroid-mini
-SYSTEM_IMG=/mnt/base-us/veradroid-mini-sys.img
-W=/dev/shm/veradroid-mini
+VD=${VD:-/mnt/base-us/kinadriod}
+KIN_USER=$VD
+SYS=/mnt/base-us/system/kinadriod
+SYSTEM_IMG=$VD/kinadriod-sys.img
+[ ! -f "$SYSTEM_IMG" ] && [ -f /mnt/base-us/kinadriod-sys.img ] && SYSTEM_IMG=/mnt/base-us/kinadriod-sys.img
+[ ! -f "$SYSTEM_IMG" ] && [ -f /mnt/base-us/veradroid-mini-sys.img ] && SYSTEM_IMG=/mnt/base-us/veradroid-mini-sys.img
+W=/dev/shm/kinadriod
 R=$SYS/rootfs
 X=$W/kfb
 FZ=$W/freezer/vd
-LOG=$SYS/veradroid.log
+LOG=$SYS/kinadriod.log
 FB=/sys/class/graphics/fb0
 VD_START_LOG=$VD/logs/start.log
 
@@ -250,7 +252,7 @@ esac
 img_loops() {
     for _b in /sys/block/loop*/loop/backing_file; do
         case "$(cat "$_b" 2>/dev/null)" in
-            *veradroid-mini-sys.img) _d=${_b%/loop/backing_file}; echo "${_d##*/}" ;;
+            *kinadriod-sys.img|*veradroid-mini-sys.img) _d=${_b%/loop/backing_file}; echo "${_d##*/}" ;;
         esac
     done
 }

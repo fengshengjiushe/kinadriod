@@ -1,0 +1,12 @@
+{
+  "items": [
+    {
+      "name": "kinadriod",
+      "priority": 1,
+      "items": [
+        { "name": "Start kinadriod", "priority": 1, "action": "/bin/sh", "params": "/mnt/us/extensions/kinadriod/start.sh", "exitmenu": true },
+        { "name": "Uninstall kinadriod", "priority": 2, "action": "/bin/sh", "params": "/mnt/us/extensions/kinadriod/uninstall.sh", "exitmenu": true }
+      ]
+    }
+  ]
+}
