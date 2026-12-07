@@ -44,8 +44,8 @@ settings_defaults() {
     KFB_INVERT=0
     KFB_LIGHTF=0
     KFB_DARKEN=0
-    KFB_MODE=0
-    KFB_SETTLE=15
+    KFB_MODE=1
+    KFB_SETTLE=25
     KFB_HOLD=0
     KFB_SMOOTH=2
     KFB_ANIM_MODE=0
@@ -54,7 +54,7 @@ settings_defaults() {
     KFB_ANIM_MIN=45
     KFB_ROTATE=0
     KFB_AUTO_ROTATE=0
-    KFB_SCROLLDELAY=150
+    KFB_SCROLLDELAY=500
     KFB_SCROLLSTYLE=1
     KFB_SCROLLWFM=0
 
@@ -156,7 +156,7 @@ single_app_active() {
 smooth_apply() {
     case "$KFB_SMOOTH" in
         1) KFB_MODE=2; KFB_HOLD=0;  KFB_SETTLE=20; KFB_SCROLLWFM=0 ;;
-        2) KFB_MODE=0; KFB_HOLD=0;  KFB_SETTLE=15; KFB_SCROLLWFM=0 ;;
+        2) KFB_MODE=1; KFB_HOLD=0;  KFB_SETTLE=25; KFB_SCROLLWFM=0 ;;
         3) KFB_MODE=1; KFB_HOLD=0;  KFB_SETTLE=30; KFB_SCROLLWFM=0 ;;
         4) KFB_MODE=2; KFB_HOLD=0;  KFB_SETTLE=15; KFB_SCROLLWFM=1 ;;
         *) KFB_SMOOTH=0 ;;
