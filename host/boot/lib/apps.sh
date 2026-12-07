@@ -209,6 +209,10 @@ install_pending_apks() {
     rm -f "$X/ctl/installing.apk" 2>/dev/null || true
     [ "$_did" = 1 ] && adb_sh_t 10 'cmd package set-home-activity com.veradroid.mini/.KioskActivity' >/dev/null 2>&1 || true
     sync_dual_apps
+    # Auto-accelerate any newly installed APK immediately in background (no manual user tap needed!)
+    if [ "$_did" = 1 ] && [ "${APP_COMPILE:-smart}" != off ]; then
+        ( sleep 2; aot_compile_all 0 ) </dev/null >>"$LOG" 2>&1 &
+    fi
 }
 
 # One-time verified component slimming for WeRead E-Ink (disables :seg extra JVM, push, tinker hot-update, natmem)
@@ -364,48 +368,40 @@ aot_weread_full() { aot_compile_all 0; }
 
 aot_compile_bg() {
     case "${APP_COMPILE:-smart}" in off|0|none) return 0 ;; esac
-    sleep 35
+    sleep 20
     _p=$(cat "$W/pid" 2>/dev/null)
     [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null || return 0
     [ -f "$W/frozen" ] || [ -f "$W/saver_frozen" ] || [ -f "$W/aot.running" ] && return 0
 
-    # 1. Prioritize WeRead speed-profile AOT FIRST so hot reading/startup methods persist to base.odex!
-    if pkg_installed com.tencent.weread.eink && [ ! -f "$SYS/data/.vd-aot-speed-com.tencent.weread.eink" ]; then
-        if [ ! -f "$SYS/data/.vd-aot-prof-com.tencent.weread.eink" ] && _aot_mem_ok 100; then
-            : > "$W/aot.running"
-            t "aot: compiling com.tencent.weread.eink (speed-profile, nice 19)..."
-            _out=$(adb_sh_t 240 'renice 19 $$ >/dev/null 2>&1; cmd package compile -m speed-profile -f com.tencent.weread.eink' 2>&1 | tr '\r\n' ' ')
-            t "aot: weread speed-profile -> $_out"
-            case "$_out" in *Success*) : > "$SYS/data/.vd-aot-prof-com.tencent.weread.eink" 2>/dev/null ;; esac
-            rm -f "$W/aot.running"
-        fi
-    fi
+    # App-agnostic auto-AOT: automatically compile ANY newly installed user app (WeRead, Jinjiang, Qidian, EinkBro, etc.)
+    _apps=$(list_user_apps)
+    [ -n "$_apps" ] || return 0
+    _need=
+    for _pkg in $_apps; do
+        _dir=$(ls -d "$SYS/data/app/$_pkg"-* 2>/dev/null | head -1)
+        _tag=${_dir##*/}
+        [ -n "$_tag" ] && [ "$(cat "$SYS/data/.vd-aot-speed-$_pkg" 2>/dev/null)" = "$_tag" ] && continue
+        _need="$_need $_pkg"
+    done
+    [ -n "$_need" ] || return 0
+    _aot_mem_ok 100 || return 0
 
-    # 2. EinkBro (~4.8 MB): fast full speed AOT once (~10-15s, ~5 MB odex)
-    _p=$(cat "$W/pid" 2>/dev/null); [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null || return 0
-    [ -f "$W/frozen" ] || [ -f "$W/saver_frozen" ] || [ -f "$W/aot.running" ] && return 0
-    if pkg_installed info.plateaukao.einkbro && [ ! -f "$SYS/data/.vd-aot-speed-info.plateaukao.einkbro" ]; then
-        if _aot_mem_ok 110; then
-            : > "$W/aot.running"
-            t "aot: compiling info.plateaukao.einkbro (speed, nice 19)..."
-            _out=$(adb_sh_t 180 'renice 19 $$ >/dev/null 2>&1; cmd package compile -m speed -f info.plateaukao.einkbro' 2>&1 | tr '\r\n' ' ')
-            t "aot: einkbro speed -> $_out"
-            case "$_out" in
-                *Success*)
-                    _dir=$(ls -d "$SYS/data/app/info.plateaukao.einkbro"-* 2>/dev/null | head -1)
-                    printf '%s\n' "${_dir##*/}" > "$SYS/data/.vd-aot-speed-info.plateaukao.einkbro" 2>/dev/null ;;
-            esac
-            rm -f "$W/aot.running"
-            status_write
-        fi
-    fi
-
-    # 3. Full speed AOT for WeRead automatically when charging & enough memory
-    _p=$(cat "$W/pid" 2>/dev/null); [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null || return 0
-    [ -f "$W/frozen" ] || [ -f "$W/saver_frozen" ] || [ -f "$W/aot.running" ] && return 0
-    if pkg_installed com.tencent.weread.eink && _aot_charging && _aot_mem_ok 130 && [ ! -f "$SYS/data/.vd-aot-speed-com.tencent.weread.eink" ]; then
-        aot_compile_all 0
-    fi
+    : > "$W/aot.running"
+    status_write
+    for _pkg in $_need; do
+        _p=$(cat "$W/pid" 2>/dev/null); [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null || break
+        [ -f "$W/frozen" ] || [ -f "$W/saver_frozen" ] && break
+        t "aot: auto-compiling $_pkg (speed, nice 12)..."
+        _out=$(adb_sh_t 600 "renice 12 \$\$ >/dev/null 2>&1; cmd package compile -m speed -f $_pkg" 2>&1 | tr '\r\n' ' ')
+        t "aot: $_pkg -> $_out"
+        case "$_out" in
+            *Success*)
+                _dir=$(ls -d "$SYS/data/app/$_pkg"-* 2>/dev/null | head -1)
+                printf '%s\n' "${_dir##*/}" > "$SYS/data/.vd-aot-speed-$_pkg" 2>/dev/null ;;
+        esac
+    done
+    rm -f "$W/aot.running"
+    status_write
 }
 
 trust_unlock() {
@@ -563,6 +559,7 @@ cmd_listen() {
             stop)    do_stop ;;
             restart) do_restart ;;
             clear)   epd_send FULL ;;
+            redraw)  epd_send REDRAW ;;
             invert)
                 _inv=$(sed -n 's/^KFB_INVERT=//p' "$X/settings" 2>/dev/null)
                 [ "$_inv" = 1 ] && _n=0 || _n=1
@@ -630,12 +627,19 @@ cmd_listen() {
                         _i=0
                         while [ $_i -lt 5 ]; do
                             usleep 100000 2>/dev/null || sleep 1
-                            [ "$(cat "$X/home/panel.ack" 2>/dev/null)" = "$_pts" ] && exit 0
+                            if [ "$(cat "$X/home/panel.ack" 2>/dev/null)" = "$_pts" ]; then
+                                # Let swipe finger lift & A2 drag mode settle, then force crisp GL16/GC16 redraw!
+                                usleep 260000 2>/dev/null || true
+                                epd_send REDRAW >/dev/null 2>&1 || true
+                                exit 0
+                            fi
                             _i=$((_i + 1))
                         done
                     fi
                     # Fallback if MiniStub process wasn't resident
                     adb_sh_t 10 "am start -f 0x18080000 -n ${PANEL_COMPONENT:-com.veradroid.mini/.MiniPanelActivity}" >/dev/null 2>&1
+                    usleep 300000 2>/dev/null || true
+                    epd_send REDRAW >/dev/null 2>&1 || true
                 ) </dev/null >/dev/null 2>&1 3>&- & ;;
         esac
     done

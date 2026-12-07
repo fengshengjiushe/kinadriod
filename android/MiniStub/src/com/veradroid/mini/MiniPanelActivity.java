@@ -34,7 +34,6 @@ public class MiniPanelActivity extends Activity {
     private boolean btOn = false;
     private boolean invertOn = false;
     private boolean hudOn = true;
-    private boolean aotDone = false;
     private boolean aotRunning = false;
     private String systemFont = "";
     private String saverMode = "rotate";
@@ -54,7 +53,6 @@ public class MiniPanelActivity extends Activity {
     private TextView btnHud;
     private TextView btnFont;
     private TextView btnSaver;
-    private TextView btnOpt;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -212,40 +210,12 @@ public class MiniPanelActivity extends Activity {
                 });
             }
         });
-        btnOpt = FlatUi.makeBtn(this, "加速软件", false);
-        btnOpt.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                if (aotRunning) {
-                    FlatUi.showFlatConfirmDialog(MiniPanelActivity.this,
-                            "正在加速编译中",
-                            "后台正在将软件编译为本地机器码，请保持屏幕开启稍等 1–2 分钟，完成后此按钮会自动变为「已加速」。",
-                            "知道了", null, null);
-                } else if (aotDone) {
-                    FlatUi.showFlatConfirmDialog(MiniPanelActivity.this,
-                            "全部软件已完成加速",
-                            "当前已安装的所有软件都已编译为本地 ARM 机器码，无需重复点击。\n\n仅在以后新安装或升级软件 APK 后，才需要再次运行。",
-                            "知道了", null, null);
-                } else {
-                    FlatUi.showFlatConfirmDialog(MiniPanelActivity.this,
-                            "一次性预编译加速软件",
-                            "将已安装的全部软件（微信读书、EinkBro 等）一次性预编译为本地 ARM 机器码（约需 1–3 分钟，建议插电或高电量执行）。完成后按钮会变为「已加速」，无需重复点击。",
-                            "立即加速",
-                            new Runnable() {
-                                @Override public void run() {
-                                    KfbBridge.sendCmd("aotall");
-                                    closePanel();
-                                }
-                            },
-                            "取消");
-                }
-            }
-        });
         TextView btnUninst = FlatUi.makeBtn(this, "卸载", false);
         FlatUi.attachPressInvert(this, btnUninst);
         btnUninst.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showUninstallDialog(); }
         });
-        addEqual(rExtra, btnWifi, btnBt, btnFont, btnSaver, btnOpt, btnUninst);
+        addEqual(rExtra, btnWifi, btnBt, btnFont, btnSaver, btnUninst);
         card.addView(rExtra);
 
         // Row 3: Return to Desktop & Return to Kindle side-by-side (rest white, flash black while pressed)
@@ -281,9 +251,10 @@ public class MiniPanelActivity extends Activity {
                 if (!isFinishing()) {
                     loadState();
                     refreshUi();
+                    KfbBridge.sendCmd("redraw");
                 }
             }
-        }, 350L);
+        }, 320L);
     }
 
     private void loadState() {
@@ -303,13 +274,13 @@ public class MiniPanelActivity extends Activity {
         wifiOn = "1".equals(st.get("wifi"));
         hasBt = "1".equals(st.get("hasbt"));
         btOn = "1".equals(st.get("bt"));
-        aotDone = "1".equals(st.get("aot_done"));
         aotRunning = "1".equals(st.get("aot_running"));
         String bat = st.get("battery");
         String mem = st.get("memfree_mb");
         String disk = st.get("diskfree_mb");
         txtInfo.setText("控制面板  ·  电量 " + (bat != null ? bat : "?") + "%  ·  内存 "
-                + (mem != null ? mem : "?") + "MB  ·  空间 " + (disk != null ? disk : "?") + "MB");
+                + (mem != null ? mem : "?") + "MB  ·  空间 " + (disk != null ? disk : "?") + "MB"
+                + (aotRunning ? "  ·  加速中..." : ""));
     }
 
     private void refreshUi() {
@@ -336,8 +307,6 @@ public class MiniPanelActivity extends Activity {
         else if ("one".equals(saverMode)) btnSaver.setText("壁纸:单张");
         else btnSaver.setText("壁纸:轮换");
         FlatUi.styleBtn(this, btnSaver, !"kindle".equals(saverMode));
-        btnOpt.setText(aotRunning ? "加速中..." : (aotDone ? "已加速" : "加速软件"));
-        FlatUi.styleBtn(this, btnOpt, aotDone || aotRunning);
     }
 
     private void showUninstallDialog() {
