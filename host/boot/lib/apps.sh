@@ -78,12 +78,28 @@ sync_dual_apps() {
     fi
 }
 
+# Track packages currently undergoing AOT acceleration in /dev/kfb/ctl/aot.busy (blocks launch until ready)
+aot_busy_set() {
+    [ -d "$X/ctl" ] || return 0
+    if [ $# -eq 0 ]; then
+        rm -f "$X/ctl/aot.busy" 2>/dev/null || true
+    else
+        printf '%s\n' "$@" > "$X/ctl/aot.busy.tmp" 2>/dev/null \
+            && chmod 644 "$X/ctl/aot.busy.tmp" 2>/dev/null \
+            && mv -f "$X/ctl/aot.busy.tmp" "$X/ctl/aot.busy" 2>/dev/null || rm -f "$X/ctl/aot.busy.tmp"
+    fi
+}
+
 # Launch target app; when DUAL_APP_EXCLUSIVE=1, force-stop running other user apps to free 100% RAM
 launch_app() {
     _target=$1
     _mode=${2:-switch}
     case "$_target" in ''|none|default|*[!A-Za-z0-9_.]*) return 1 ;; esac
     pkg_installed "$_target" || return 1
+    if [ -f "$X/ctl/installing.apk" ] || { [ -f "$X/ctl/aot.busy" ] && grep -qxE "(\*|$_target)" "$X/ctl/aot.busy" 2>/dev/null; }; then
+        t "apps: blocked launch of $_target while installing/accelerating"
+        return 1
+    fi
     if [ "${DUAL_APP_EXCLUSIVE:-1}" = 1 ]; then
         _kills=
         for _other in $(list_user_apps); do
@@ -206,13 +222,25 @@ install_pending_apks() {
             fi
         done
     done
-    rm -f "$X/ctl/installing.apk" 2>/dev/null || true
     [ "$_did" = 1 ] && adb_sh_t 10 'cmd package set-home-activity com.veradroid.mini/.KioskActivity' >/dev/null 2>&1 || true
     sync_dual_apps
-    # Auto-accelerate any newly installed APK immediately in background (no manual user tap needed!)
+    # Auto-accelerate any newly installed APK immediately; lock newly installed apps BEFORE clearing installing.apk (0ms gap!)
     if [ "$_did" = 1 ] && [ "${APP_COMPILE:-smart}" != off ]; then
-        ( sleep 2; aot_compile_all 0 ) </dev/null >>"$LOG" 2>&1 &
+        _pend=
+        for _pkg in $(list_user_apps); do
+            _dir=$(ls -d "$SYS/data/app/$_pkg"-* 2>/dev/null | head -1)
+            _tag=${_dir##*/}
+            [ -n "$_tag" ] && [ "$(cat "$SYS/data/.vd-aot-speed-$_pkg" 2>/dev/null)" = "$_tag" ] && continue
+            _pend="$_pend $_pkg"
+        done
+        if [ -n "$_pend" ]; then
+            aot_busy_set $_pend
+            rm -f "$X/ctl/installing.apk" 2>/dev/null || true
+            ( aot_compile_all 0 ) </dev/null >>"$LOG" 2>&1 &
+            return 0
+        fi
     fi
+    rm -f "$X/ctl/installing.apk" 2>/dev/null || true
 }
 
 # One-time verified component slimming for WeRead E-Ink (disables :seg extra JVM, push, tinker hot-update, natmem)
@@ -327,20 +355,24 @@ aot_compile_all() {
         _todo="$_todo $_pkg"
     done
     if [ -z "$_todo" ]; then
+        aot_busy_set
         epd_send BADGE 2000 t aot "DONE|ALL APPS READY" 2>/dev/null || true
         status_write
         return 0
     fi
     : > "$W/aot.running"
+    aot_busy_set $_todo
     status_write
     _tot=$(printf '%s\n' $_todo | wc -l | tr -d ' ')
     _idx=0
     _ok=0
+    _rem="$_todo"
     cpu_freq_cap_restore 2>/dev/null || true
     cpu_gov_set performance 2>/dev/null || true
     for _pkg in $_todo; do
         _p=$(cat "$W/pid" 2>/dev/null); [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null || break
         _idx=$((_idx + 1))
+        aot_busy_set $_rem
         epd_send BADGE 2500 t aot "AOT|AOT ${_idx}/${_tot}..." 2>/dev/null || true
         t "aot: full speed AOT compiling $_pkg ($_idx/$_tot)..."
         _out=$(adb_sh_t 600 "renice 10 \$\$ >/dev/null 2>&1; cmd package compile -m speed -f $_pkg" 2>&1 | tr '\r\n' ' ')
@@ -351,7 +383,12 @@ aot_compile_all() {
                 printf '%s\n' "${_dir##*/}" > "$SYS/data/.vd-aot-speed-$_pkg" 2>/dev/null
                 _ok=$((_ok + 1)) ;;
         esac
+        _next_rem=
+        for _rp in $_rem; do [ "$_rp" = "$_pkg" ] || _next_rem="$_next_rem $_rp"; done
+        _rem=$_next_rem
+        aot_busy_set $_rem
     done
+    aot_busy_set
     rm -f "$W/aot.running"
     cpu_gov_restore 2>/dev/null || true
     cpu_gov_tune_on 2>/dev/null || true
@@ -387,10 +424,13 @@ aot_compile_bg() {
     _aot_mem_ok 100 || return 0
 
     : > "$W/aot.running"
+    aot_busy_set $_need
     status_write
+    _rem="$_need"
     for _pkg in $_need; do
         _p=$(cat "$W/pid" 2>/dev/null); [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null || break
         [ -f "$W/frozen" ] || [ -f "$W/saver_frozen" ] && break
+        aot_busy_set $_rem
         t "aot: auto-compiling $_pkg (speed, nice 12)..."
         _out=$(adb_sh_t 600 "renice 12 \$\$ >/dev/null 2>&1; cmd package compile -m speed -f $_pkg" 2>&1 | tr '\r\n' ' ')
         t "aot: $_pkg -> $_out"
@@ -399,7 +439,12 @@ aot_compile_bg() {
                 _dir=$(ls -d "$SYS/data/app/$_pkg"-* 2>/dev/null | head -1)
                 printf '%s\n' "${_dir##*/}" > "$SYS/data/.vd-aot-speed-$_pkg" 2>/dev/null ;;
         esac
+        _next_rem=
+        for _rp in $_rem; do [ "$_rp" = "$_pkg" ] || _next_rem="$_next_rem $_rp"; done
+        _rem=$_next_rem
+        aot_busy_set $_rem
     done
+    aot_busy_set
     rm -f "$W/aot.running"
     status_write
 }

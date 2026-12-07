@@ -13,7 +13,7 @@ status_write() {
     _bt=0; [ "$_hasbt" = 1 ] && _bt=$(bt_state)
     _inv=$(sed -n 's/^KFB_INVERT=//p' "$X/settings" 2>/dev/null)
     _mem=$(awk '/^MemAvailable:/{a=$2} /^MemFree:/{f=$2} /^Cached:/{c=$2} END{print int((a ? a : f + c) / 1024)}' /proc/meminfo 2>/dev/null)
-    _disk=$(df -k "$SYS" 2>/dev/null | awk 'NR==2{print int($4/1024)}')
+    _disk=$(df -Pk "$SYS" 2>/dev/null | awk 'NR==2{print int($4/1024); exit}')
     _vd_uniq _su
     {
         echo "battery=${_bat:-0}"

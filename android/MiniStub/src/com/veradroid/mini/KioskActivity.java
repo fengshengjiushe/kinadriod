@@ -18,12 +18,18 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Ultra-Light Flat Minimalist E-Ink Desktop (HOME Launcher).
@@ -33,6 +39,7 @@ import java.util.Map;
 public class KioskActivity extends Activity {
     private static final File INSTALLING_FLAG = new File("/dev/kfb/ctl/installing.apk");
     private static final File STAGING_APK = new File("/data/local/tmp/vdinst.apk");
+    private static final File AOT_BUSY_FILE = new File("/dev/kfb/ctl/aot.busy");
 
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private BroadcastReceiver mUnlockReceiver;
@@ -54,12 +61,14 @@ public class KioskActivity extends Activity {
     private String saverOne = "";
     private long lastLightSendMs = 0L;
 
+    private boolean lastBusyState = false;
+
     private final Runnable mRefreshTask = new Runnable() {
         @Override
         public void run() {
             if (!isFinishing()) {
                 refreshAll();
-                mHandler.postDelayed(this, 15000L);
+                mHandler.postDelayed(this, lastBusyState ? 3000L : 15000L);
             }
         }
     };
@@ -83,7 +92,7 @@ public class KioskActivity extends Activity {
         KfbBridge.sendCmd("status");
         refreshAll();
         mHandler.removeCallbacks(mRefreshTask);
-        mHandler.postDelayed(mRefreshTask, 15000L);
+        mHandler.postDelayed(mRefreshTask, lastBusyState ? 3000L : 15000L);
     }
 
     @Override
@@ -331,21 +340,74 @@ public class KioskActivity extends Activity {
         FlatUi.styleBtn(this, btnSaver, !"kindle".equals(saverMode));
     }
 
+    private Set<String> readAotBusyPkgs() {
+        Set<String> set = new HashSet<String>();
+        if (!AOT_BUSY_FILE.isFile() || !AOT_BUSY_FILE.canRead()) return set;
+        BufferedReader br = null;
+        try {
+            br = new BufferedReader(new InputStreamReader(new FileInputStream(AOT_BUSY_FILE), StandardCharsets.UTF_8));
+            String line;
+            while ((line = br.readLine()) != null) {
+                String p = line.trim();
+                if (!p.isEmpty()) set.add(p);
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (br != null) { try { br.close(); } catch (Throwable ignored) {} }
+        }
+        return set;
+    }
+
+    private boolean isInstallingNow() {
+        return INSTALLING_FLAG.exists() || STAGING_APK.exists();
+    }
+
+    private boolean isPkgBlocked(String pkg, boolean installing, Set<String> busyPkgs) {
+        if (installing) return true;
+        if (busyPkgs == null || busyPkgs.isEmpty()) return false;
+        return busyPkgs.contains("*") || busyPkgs.contains(pkg);
+    }
+
     private void rebuildAppGrid() {
         appGrid.removeAllViews();
+        boolean installing = isInstallingNow();
+        Set<String> busyPkgs = readAotBusyPkgs();
+        lastBusyState = installing || !busyPkgs.isEmpty();
+
         List<String> apps = KfbBridge.getInstalledUserApps(this);
         if (apps.isEmpty()) {
             TextView empty = new TextView(this);
-            boolean busy = INSTALLING_FLAG.exists() || STAGING_APK.exists();
-            empty.setText(busy
-                    ? "正在安装 APK，请稍候..."
+            empty.setText(lastBusyState
+                    ? "正在安装并加速 APK，完成后即可打开，请稍候..."
                     : "尚未检测到应用，请将 .apk 放入 kinadriod/apks/ 后重启");
             empty.setTextColor(Color.BLACK);
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            empty.setTypeface(Typeface.DEFAULT_BOLD);
+            empty.getPaint().setFakeBoldText(true);
             empty.setGravity(Gravity.LEFT);
             empty.setPadding(FlatUi.dp(this, 4), FlatUi.dp(this, 12), FlatUi.dp(this, 4), FlatUi.dp(this, 12));
             appGrid.addView(empty);
             return;
+        }
+
+        if (lastBusyState) {
+            TextView banner = new TextView(this);
+            banner.setText(installing
+                    ? "正在安装新应用，完成后将自动加速优化，请稍候..."
+                    : "正在为新应用进行原生加速优化（完成后自动解锁），请稍候...");
+            banner.setTextColor(Color.BLACK);
+            banner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            banner.setTypeface(Typeface.DEFAULT_BOLD);
+            banner.getPaint().setFakeBoldText(true);
+            banner.setPadding(FlatUi.dp(this, 12), FlatUi.dp(this, 8), FlatUi.dp(this, 12), FlatUi.dp(this, 8));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(Color.WHITE);
+            bg.setStroke(FlatUi.dp(this, 1), Color.BLACK);
+            banner.setBackground(bg);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            blp.bottomMargin = FlatUi.dp(this, 14);
+            appGrid.addView(banner, blp);
         }
 
         int cols = 4;
@@ -361,17 +423,18 @@ public class KioskActivity extends Activity {
             if (idx > 0) rlp.topMargin = FlatUi.dp(this, 16);
 
             for (int c = 0; c < cols && idx < apps.size(); c++) {
+                String pkg = apps.get(idx);
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                         itemW, LinearLayout.LayoutParams.WRAP_CONTENT);
                 if (c > 0) clp.leftMargin = gapX;
-                row.addView(makeAppCard(apps.get(idx)), clp);
+                row.addView(makeAppCard(pkg, isPkgBlocked(pkg, installing, busyPkgs)), clp);
                 idx++;
             }
             appGrid.addView(row, rlp);
         }
     }
 
-    private View makeAppCard(final String pkg) {
+    private View makeAppCard(final String pkg, final boolean blocked) {
         final LinearLayout item = new LinearLayout(this);
         item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -387,12 +450,28 @@ public class KioskActivity extends Activity {
         title.setTextColor(Color.BLACK);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.getPaint().setFakeBoldText(true);
         title.setGravity(Gravity.CENTER);
         title.setSingleLine(true);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         tlp.topMargin = FlatUi.dp(this, 6);
         item.addView(title, tlp);
+
+        if (blocked) {
+            TextView tag = new TextView(this);
+            tag.setText(isInstallingNow() ? "安装中..." : "加速中...");
+            tag.setTextColor(Color.WHITE);
+            tag.setBackgroundColor(Color.BLACK);
+            tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            tag.setTypeface(Typeface.DEFAULT_BOLD);
+            tag.setGravity(Gravity.CENTER);
+            tag.setPadding(FlatUi.dp(this, 4), FlatUi.dp(this, 1), FlatUi.dp(this, 4), FlatUi.dp(this, 1));
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            glp.topMargin = FlatUi.dp(this, 3);
+            item.addView(tag, glp);
+        }
 
         item.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -404,6 +483,17 @@ public class KioskActivity extends Activity {
     }
 
     private void openApp(String pkg) {
+        boolean installing = isInstallingNow();
+        Set<String> busyPkgs = readAotBusyPkgs();
+        if (isPkgBlocked(pkg, installing, busyPkgs)) {
+            String label = KfbBridge.getAppLabel(this, pkg);
+            String msg = installing
+                    ? "正在安装新应用，完成后将自动进行原生加速，请稍候片刻再打开。"
+                    : "「" + label + "」正在进行原生加速优化，完成后会自动解锁，请稍候片刻再打开。";
+            FlatUi.showFlatConfirmDialog(this, "请稍候", msg, "知道了", null, null);
+            refreshAll();
+            return;
+        }
         KfbBridge.writeFg(pkg);
         CornerHud.setOnDesktop(this, false);
         // For reading/browser apps, ask host to clean inactive heavy app for maximum RAM
