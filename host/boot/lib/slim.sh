@@ -272,14 +272,20 @@ slim_preloaded_classes() {
 }
 
 slim_ministub() {
-    [ -f "$VD/bin/MiniStub.apk" ] && [ -d "$R/system/priv-app/MiniStub" ] || return 0
+    _src=
+    if [ -f "$VD/apps/MiniStub.apk" ]; then
+        _src=$VD/apps/MiniStub.apk
+    elif [ -f "$VD/bin/MiniStub.apk" ]; then
+        _src=$VD/bin/MiniStub.apk
+    fi
+    [ -n "$_src" ] && [ -d "$R/system/priv-app/MiniStub" ] || return 0
     _dst=$R/system/priv-app/MiniStub/MiniStub.apk
-    cmp -s "$VD/bin/MiniStub.apk" "$_dst" 2>/dev/null && return 0
-    if cp -f "$VD/bin/MiniStub.apk" "$_dst.new" && chmod 644 "$_dst.new" && mv -f "$_dst.new" "$_dst"; then
+    cmp -s "$_src" "$_dst" 2>/dev/null && return 0
+    if cp -f "$_src" "$_dst.new" && chmod 644 "$_dst.new" && mv -f "$_dst.new" "$_dst"; then
         rm -rf "$R/system/priv-app/MiniStub/oat" \
                "$SYS/data/dalvik-cache/arm/system@priv-app@MiniStub@"* \
                "$SYS/data/dalvik-cache/profiles/com.veradroid.mini" 2>/dev/null || true
-        t "slim: updated MiniStub.apk (flat e-ink desktop + flat backlight panel)"
+        t "slim: updated MiniStub.apk (flat e-ink desktop + instant panel)"
     else
         rm -f "$_dst.new" 2>/dev/null
     fi
