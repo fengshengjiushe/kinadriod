@@ -130,6 +130,52 @@ model_sub() {
             if [ -z "$_ms" ] && grep -q 'Name="fsr_keypad"' /proc/bus/input/devices 2>/dev/null; then
                 _ms=kv
             fi ;;
+        4.1.*)
+            case "$(cut -c1-3 /proc/board_id 2>/dev/null)" in
+                0G1|0G2|0G4|0G5|0G6|0G7|0KB|0KC|0KD|0KE|0KF|0KG|0LK|0LL) _ms=oa2 ;;
+                0PP|0T1|0T2|0T3|0T4|0T5|0T6|0T7|0TJ|0TK|0TL|0TM|0TN|102|103|16Q|16R|16S|16T|16U|16V) _ms=pw4 ;;
+                10L|0WF|0WG|0WH|0WJ|0VB) _ms=kt4 ;;
+                11L|0WQ|0WP|0WN|0WM|0WL) _ms=ko3 ;;
+            esac ;;
+        4.9.*|5.*|6.*)
+            _dt=$(tr '\0' ' ' < /proc/device-tree/compatible 2>/dev/null || true)
+            case "$_dt" in
+                *seabreeze*) _ms=cs ;;
+                *sangria*) _ms=pw6 ;;
+                *calvados*|*cs8*) _ms=ksc ;;
+                *malbec*) _ms=pw5 ;;
+                *rossini*) _ms=kt6 ;;
+                *cava*) _ms=kt5 ;;
+                *barolo*) _ms=ks ;;
+                *pisco*) _ms=ks2 ;;
+            esac
+            _sn3=$(cut -c4-6 /proc/usid 2>/dev/null || true)
+            [ -n "$_sn3" ] || _sn3=$(idme -g serial 2>/dev/null | cut -c4-6 || true)
+            case "$_sn3" in
+                6HQ|6HR|6HN|6HP|5W6|5W5|56T|56S|56U|56V) _ms=kt7 ;;
+                33W|33X) _ms=pw6 ;;
+                5R0|5R1|5R2|5R3|5R4|5R5|65N|65P|65Q) _ms=pw7 ;;
+                4PG|4PE|4PL|4F8|4FA|454) _ms=ks3 ;;
+                4VX|4PF|4PH|4F9|4FB|46P) _ms=ksc ;;
+            esac
+            _res=$(cat /sys/class/graphics/fb0/virtual_size 2>/dev/null || true)
+            if [ -z "$_ms" ] && [ "${_res%%,*}" = 1272 ]; then
+                if [ "$(cat /sys/class/graphics/fb0/bits_per_pixel 2>/dev/null)" = 32 ] || grep -q '^cfa ' /proc/modules 2>/dev/null; then
+                    _ms=cs
+                else
+                    _ms=pw6
+                fi
+            fi
+            if [ -z "$_ms" ]; then
+                case "$(uname -r)" in
+                    5.*|6.*)
+                        case "$_res" in
+                            1264,*|1272,*)
+                                if [ "$(cat /sys/class/graphics/fb0/bits_per_pixel 2>/dev/null)" = 32 ]; then _ms=cs; else _ms=pw6; fi ;;
+                            1072,*|1088,*) _ms=kt7 ;;
+                        esac ;;
+                esac
+            fi ;;
     esac
     [ -n "$_ms" ] && [ -n "$W" ] && [ -d "$W" ] && echo "$_ms" > "$W/submodel" 2>/dev/null
     echo "$_ms"
@@ -166,13 +212,16 @@ smooth_apply() {
 settings_load() {
     settings_defaults
     MODEL_SUB=$(model_sub)
-    [ -f "$VD/models/old-base.conf" ] && . "$VD/models/old-base.conf"
+    case "$(uname -r 2>/dev/null)" in
+        3.*|4.1.*) [ -f "$VD/models/old-base.conf" ] && . "$VD/models/old-base.conf" ;;
+    esac
     [ -n "$MODEL_SUB" ] && [ -f "$VD/models/$MODEL_SUB.conf" ] && . "$VD/models/$MODEL_SUB.conf"
     [ -f "$VD/boot/mini-config.conf" ] && . "$VD/boot/mini-config.conf"
     [ -f "$SYS/settings.conf" ] && . "$SYS/settings.conf"
     # Keep SINGLE_APP synchronized with ACTIVE_APP (or APP_1) for MiniStub compatibility
     [ -z "$ACTIVE_APP" ] && ACTIVE_APP=${APP_1:-$SINGLE_APP}
     [ -z "$SINGLE_APP" ] && SINGLE_APP=$ACTIVE_APP
+    if [ "${KFB_COLOR:-0}" = 1 ]; then KFB_Y8=0; KFB_RGB565=0; fi
     smooth_apply
     [ "$(kindle_ui_mode)" = stop ] && RETURN_MODE=off
 }

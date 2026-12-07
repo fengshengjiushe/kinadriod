@@ -14,8 +14,10 @@ VD=/mnt/base-us/kinadriod
 SYS=/mnt/base-us/system/kinadriod
 SYSTEM_IMG=$VD/kinadriod-sys.img
 W=/dev/shm/kinadriod
-KIN_VER=1.2.0
+KIN_VER=1.2.1
 SCRIPT_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd || echo /mnt/us/documents)
+
+kin_install_main() {
 
 mkdir -p "$VD/logs" "$VD/state" "$VD/tmp" "$VD/apks" "$VD/fonts" "$VD/screensaver" 2>/dev/null || true
 LOG="$VD/logs/install.log"
@@ -64,7 +66,7 @@ KREL=$(uname -r)
 case "$KREL" in
     3.*|4.1.*) FAM=legacy ;;
     4.9.*)     FAM=k49 ;;
-    5.*)       FAM=pw6 ;;
+    5.*|6.*)   FAM=pw6 ;;
     *)         FAM=k49 ;;
 esac
 echo "[install] kernel=$KREL family=$FAM"
@@ -165,7 +167,8 @@ kin_mount_sys() {
 
 # 5. Create or reuse system image inside /mnt/base-us/kinadriod/kinadriod-sys.img
 UPDATE_MODE=0
-_free_kb=$(df -k /mnt/base-us | awk 'NR==2{print $4}')
+_free_kb=$(df -Pk /mnt/base-us 2>/dev/null | awk 'NR==2{print $4; exit}')
+[ -n "$_free_kb" ] || _free_kb=$(df -k /mnt/base-us 2>/dev/null | awk 'NR==2{print $4; exit}')
 _free_mb=$(( ${_free_kb:-0} / 1024 ))
 if [ "$_free_mb" -ge 3000 ]; then
     KIN_IMG_MB=1280
@@ -292,15 +295,7 @@ chown 1000:1000 "$SYS/data/misc/profiles" "$SYS/data/misc/profiles/cur" "$SYS/da
 chmod 0771 "$SYS/data/misc/profiles" "$SYS/data/misc/profiles/cur" "$SYS/data/misc/profiles/cur/0" "$SYS/data/misc/profiles/ref" "$SYS/data/data" "$SYS/data/app" 2>/dev/null || true
 [ -f "$VD/version" ] && cp -f "$VD/version" "$SYS/version"
 
-# 8. Install clean bookshelf launcher & KUAL extension, clean up installer & bundle
-for _doc in /mnt/us/documents /mnt/base-us/documents; do
-    [ -d "$_doc" ] || continue
-    for _old in VeraDroid-Mini.sh VeraDroid-Mini-Install.sh VeraDroid-Mini-Uninstall.sh kinadriod-Install.sh kinadriod-Migrate.sh; do
-        rm -f "$_doc/$_old" 2>/dev/null || true
-        rm -rf "$_doc/$_old.sdr" "$_doc/${_old%.sh}.sdr" 2>/dev/null || true
-    done
-done
-
+# 8. Install clean bookshelf launcher & KUAL extension FIRST, then clean up old/installer scripts safely
 if [ -d /mnt/us/documents ] && [ -f "$VD/entries/kinadriod.sh" ]; then
     cp -f "$VD/entries/kinadriod.sh" /mnt/us/documents/kinadriod.sh
     chmod 755 /mnt/us/documents/kinadriod.sh 2>/dev/null || true
@@ -312,6 +307,15 @@ if [ -d /mnt/us/extensions ] && [ -d "$VD/kual/kinadriod" ]; then
     cp -rf "$VD/kual/kinadriod/." /mnt/us/extensions/kinadriod/ 2>/dev/null || true
     chmod 755 /mnt/us/extensions/kinadriod/*.sh 2>/dev/null || true
 fi
+
+# Safe to remove old/installer scripts now because kin_install_main() is already parsed in RAM
+for _doc in /mnt/us/documents /mnt/base-us/documents; do
+    [ -d "$_doc" ] || continue
+    for _old in VeraDroid-Mini.sh VeraDroid-Mini-Install.sh VeraDroid-Mini-Uninstall.sh kinadriod-Install.sh kinadriod-Migrate.sh; do
+        rm -f "$_doc/$_old" 2>/dev/null || true
+        rm -rf "$_doc/$_old.sdr" "$_doc/${_old%.sh}.sdr" 2>/dev/null || true
+    done
+done
 
 # Free ~150 MB offline bundle tarball now that install succeeded
 rm -f "$BUNDLE" 2>/dev/null || true
@@ -325,3 +329,7 @@ kin_restore_ss
 trap - EXIT
 export VD=/mnt/base-us/kinadriod
 exec sh /mnt/base-us/kinadriod/boot/veradroid.sh >/dev/null 2>&1 </dev/null
+}
+
+kin_install_main "$@"
+exit $?

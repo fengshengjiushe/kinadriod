@@ -140,10 +140,12 @@ display_start() {
     [ -x "$VD/bin/veradroid-epd" ] || { t "display: veradroid-epd missing"; return 0; }
     : > "$W/epd.log"
     case "${KFB_SCROLLWFM:-0}" in 1|a2) _sa2=1 ;; *) _sa2=0 ;; esac
+    _epd_color=
+    case "$(uname -r 2>/dev/null)" in 5.*|6.*) _epd_color="--color ${KFB_COLOR:-1}" ;; esac
     "$VD/bin/veradroid-epd" run "$X/fb" "$X/epd.fifo" "$X/ctl" \
         --w "${viewWidth:-1072}" --h "${viewHeight:-1448}" \
         --contrast "${KFB_CONTRAST:-1.3}" --dither "${KFB_DITHER:-0}" --flash "${KFB_FLASH:-12}" \
-        --invert "${KFB_INVERT:-0}" --lightf "${KFB_LIGHTF:-0}" --darken "${KFB_DARKEN:-0}" \
+        --invert "${KFB_INVERT:-0}" --lightf "${KFB_LIGHTF:-0}" --darken "${KFB_DARKEN:-0}" $_epd_color \
         --y8 "$(y8_enabled && echo 1 || echo 0)" --mode "${KFB_MODE:-0}" --settle "${KFB_SETTLE:-15}" \
         --hold "${KFB_HOLD:-0}" --flip-input 2000 --anim-mode 0 \
         --scroll-delay "${KFB_SCROLLDELAY:-500}" --scroll-style "${KFB_SCROLLSTYLE:-1}" --scroll-a2 "$_sa2" \
