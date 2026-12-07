@@ -647,7 +647,7 @@ final class FlatUi {
                                                   final String curOne, final Runnable onSaved) {
         if (imgs.isEmpty()) {
             showFlatConfirmDialog(act, "未找到自定义壁纸",
-                    "请将 PNG/JPG 壁纸放入 Kindle 根目录的 veradroid-mini/screensaver/ 文件夹。",
+                    "请将 PNG/JPG 壁纸放入 Kindle 根目录的 kinadriod/screensaver/ 文件夹。",
                     "知道了", null, null);
             return;
         }

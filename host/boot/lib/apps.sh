@@ -187,7 +187,7 @@ apk_install_file() { # $1 = host path to apk
 install_pending_apks() {
     _did=0
     _seen=" "
-    for _dir in /mnt/us/veradroid-mini-apks /mnt/us/documents/veradroid-mini-apks "$VD/apps" "$SYS/preinstall"; do
+    for _dir in "$KIN_USER/apks" /mnt/us/kinadriod/apks /mnt/us/veradroid-mini-apks /mnt/us/documents/veradroid-mini-apks "$VD/apps" "$SYS/preinstall"; do
         [ -d "$_dir" ] && [ ! -L "$_dir" ] || continue
         for _apk in "$_dir"/*.apk; do
             [ -f "$_apk" ] || continue

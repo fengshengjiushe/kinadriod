@@ -339,7 +339,7 @@ public class KioskActivity extends Activity {
             boolean busy = INSTALLING_FLAG.exists() || STAGING_APK.exists();
             empty.setText(busy
                     ? "正在安装 APK，请稍候..."
-                    : "尚未检测到应用，请将 .apk 放入 veradroid-mini-apks 后重启");
+                    : "尚未检测到应用，请将 .apk 放入 kinadriod/apks/ 后重启");
             empty.setTextColor(Color.BLACK);
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
             empty.setGravity(Gravity.LEFT);

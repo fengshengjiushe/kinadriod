@@ -4,6 +4,7 @@ PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH
 export PATH
 
 VD=${VD:-/mnt/base-us/veradroid-mini}
+KIN_USER=${KIN_USER:-/mnt/base-us/kinadriod}
 SYS=/mnt/base-us/system/veradroid-mini
 SYSTEM_IMG=/mnt/base-us/veradroid-mini-sys.img
 W=/dev/shm/veradroid-mini

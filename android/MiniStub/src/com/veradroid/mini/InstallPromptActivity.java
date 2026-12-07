@@ -130,7 +130,7 @@ public class InstallPromptActivity extends Activity {
             mBody.setText("检测到安装包，正在以极速模式安装（约 15–30 秒），完成后将自动打开。");
         } else {
             mTitle.setText("尚未安装安卓应用");
-            mBody.setText("请用数据线将最多 2 个 32 位 ARM (.apk) 软件（合计约 150MB 以内）放入 Kindle 根目录的\nveradroid-mini-apks\n文件夹后重新启动本系统即可自动安装。");
+            mBody.setText("请用数据线将 32 位 ARM (.apk) 阅读软件放入 Kindle 根目录的\nkinadriod/apks\n文件夹后重新启动本系统即可自动安装。");
         }
         return false;
     }

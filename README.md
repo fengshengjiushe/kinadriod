@@ -30,9 +30,10 @@
   - **KV / KPW3 等无蓝牙机型**：自动隐藏蓝牙按钮，0 内存、0 耗电；
   - **KPW4 / KPW5 / Oasis / Scribe 等带蓝牙机型**：控制面板自动显示「蓝牙 开/关」，关闭即断电。
 
-### 4. 自定义全局字体 & 透明 PNG 息屏壁纸轮换
-- **自定义字体**：将 `.ttf` / `.otf` / `.ttc` 放入 Kindle USB 目录的 `veradroid-mini/fonts/`，在面板「字体」中一键切换（内置 2 次启动失败自动回退默认字体保护）。
-- **透明 PNG 息屏壁纸**：将 `.png` / `.jpg` 放入 `veradroid-mini/screensaver/`，带透明通道（RGBA）的 PNG 锁屏时自动叠加在当前阅读正文之上，支持「壁纸轮换 / 固定单张 / Kindle 原生壁纸」三种模式。
+### 4. 自定义全局字体、透明 PNG 壁纸与自装 APK（专属 `kinadriod/` 用户目录）
+- **自定义字体**：将 `.ttf` / `.otf` / `.ttc` 放入 Kindle U 盘根目录的 `kinadriod/fonts/`，在面板「字体」中一键切换（内置 2 次启动失败自动回退默认字体保护）。
+- **透明 PNG 息屏壁纸**：将 `.png` / `.jpg` 放入 `kinadriod/screensaver/`，带透明通道（RGBA）的 PNG 锁屏时自动叠加在当前阅读正文之上，支持「壁纸轮换 / 固定单张 / Kindle 原生壁纸」三种模式。
+- **自由安装安卓软件**：将任意喜欢的 32 位 ARM `.apk`（微信读书、晋江、起点、番茄、多看等）放入 `kinadriod/apks/`，下次进入 `kinadriod` 自动静默安装并显示在桌面上。
 
 ---
 
@@ -52,7 +53,7 @@
 1. 先按上游 [xyc0677/veradroid-mini](https://github.com/xyc0677/veradroid-mini) 完成基础运行环境安装。
 2. 将本仓库 `host/boot/`、`host/models/`、`host/entries/` 同步至 Kindle 的 `/mnt/us/veradroid-mini/` 对应目录（所有 `.sh` / `.conf` 须保持 Unix `LF` 换行）。
 3. 按 `android/MiniStub/build.sh` 编译并以 AOSP platform 密钥签名生成 `MiniStub.apk`，放入 `/mnt/us/veradroid-mini/apps/MiniStub.apk`。
-4. 启动 Kindle 书架中的 `kinadriod` 入口即可使用；将自备字体放入 `veradroid-mini/fonts/`，息屏壁纸放入 `veradroid-mini/screensaver/`。
+4. 启动 Kindle 书架中的 `kinadriod` 入口即可使用；将自备字体放入 `kinadriod/fonts/`，息屏壁纸放入 `kinadriod/screensaver/`，自选软件 `.apk` 放入 `kinadriod/apks/`。
 
 ---
 

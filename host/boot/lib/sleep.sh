@@ -68,7 +68,7 @@ screensaver_show() {
 
     # Pinned single wallpaper mode
     if [ "$_mode" = one ] && [ -n "$_one" ]; then
-        for _d in "$VD/screensaver" "$SYS/data/media/0/Screensaver"; do
+        for _d in "$KIN_USER/screensaver" "$VD/screensaver" "$SYS/data/media/0/Screensaver"; do
             if [ -f "$_d/$_one" ]; then
                 echo "$_d/$_one" >> "$_list"
                 _user=1
@@ -77,12 +77,14 @@ screensaver_show() {
         done
     fi
 
-    # User wallpaper rotation list
+    # User wallpaper rotation list (kinadriod/screensaver preferred, veradroid-mini/screensaver compatible)
     if [ "$_mode" != kindle ] && [ ! -s "$_list" ]; then
-        for _d in "$VD/screensaver" "$SYS/data/media/0/Screensaver"; do
+        for _d in "$KIN_USER/screensaver" "$VD/screensaver" "$SYS/data/media/0/Screensaver"; do
             [ -d "$_d" ] || continue
             # Avoid scanning same directory twice when bind-mounted
-            [ "$_d" = "$SYS/data/media/0/Screensaver" ] && [ "$_d" -ef "$VD/screensaver" ] 2>/dev/null && continue
+            if [ "$_d" = "$SYS/data/media/0/Screensaver" ]; then
+                { [ "$_d" -ef "$KIN_USER/screensaver" ] || [ "$_d" -ef "$VD/screensaver" ]; } 2>/dev/null && continue
+            fi
             for _f in "$_d"/*; do
                 [ -f "$_f" ] || continue
                 case "$_f" in
