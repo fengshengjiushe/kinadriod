@@ -79,6 +79,7 @@ freezer_cleanup() {
     if fz_signal; then
         [ -d "$FZ" ] && { android_thaw 2>/dev/null; rm -f "$FZ/state"; rmdir "$FZ" 2>/dev/null; }
     else
+        [ -d "$FZ/wd" ] && { echo THAWED > "$FZ/wd/freezer.state" 2>/dev/null; rmdir "$FZ/wd" 2>/dev/null; }
         [ -d "$FZ" ] && { echo THAWED > "$FZ/freezer.state" 2>/dev/null; rmdir "$FZ" 2>/dev/null; }
         grep -q " $W/freezer " /proc/mounts && umount "$W/freezer" 2>/dev/null
     fi
@@ -93,10 +94,23 @@ pkg_busy() {
     return 1
 }
 
+# Hold system_server watchdog thread in separate frozen subgroup so idle-freeze never triggers 60s ANR/watchdog reset
+idle_wd_hold() {
+    [ -d "$FZ/wd" ] && return 0
+    _ss=$(sed 's#^#/proc/#; s#$#/comm#' "$FZ/cgroup.procs" 2>/dev/null | xargs grep -lx system_server 2>/dev/null | head -n 1)
+    _ss=${_ss#/proc/}; _ss=${_ss%/comm}
+    [ -n "$_ss" ] || return 0
+    _wt=$(grep -lx watchdog /proc/"$_ss"/task/*/comm 2>/dev/null | head -n 1)
+    _wt=${_wt%/comm}; _wt=${_wt##*/}
+    [ -n "$_wt" ] || return 0
+    mkdir "$FZ/wd" 2>/dev/null || return 0
+    { echo FROZEN > "$FZ/wd/freezer.state" && echo "$_wt" > "$FZ/wd/tasks"; } 2>/dev/null || { rmdir "$FZ/wd" 2>/dev/null; return 0; }
+}
+
 # Reading idle auto-freeze (only active when kernel cgroup freezer is present so system_server + app freeze atomically
 # with zero TIME_TICK ANR risk; veradroid-input thaws in <1ms on any touch or PagePress button press!)
 idle_freeze_watch() {
-    _ifs=${IDLE_FREEZE_S:-15}
+    _ifs=${IDLE_FREEZE_S:-25}
     case "$_ifs" in ''|0|*[!0-9]*) return 0 ;; esac
     [ -w "$FZ/freezer.state" ] || return 0
     t "power: reading idle auto-freeze active (${_ifs}s, cgroup freezer)"
@@ -105,6 +119,7 @@ idle_freeze_watch() {
         [ -f "$W/booted" ] || continue
         [ -f "$W/frozen" ] || [ -f "$W/saver_frozen" ] || [ -f "$W/idlefz" ] && continue
         pkg_busy && continue
+        alive "$W/input.pid" || continue
         # Only idle-freeze while reading in WeRead (never interrupt EinkBro web loading or desktop)
         [ "$(cat "$X/fg" 2>/dev/null)" = "com.tencent.weread.eink" ] || continue
         _now=$(date +%s 2>/dev/null)
@@ -113,6 +128,7 @@ idle_freeze_watch() {
         _lfb=$(stat -c %Y "$_fb" 2>/dev/null || echo 0)
         _last=$_lt; [ "${_lfb:-0}" -gt "${_last:-0}" ] 2>/dev/null && _last=$_lfb
         [ -n "$_now" ] && [ -n "$_last" ] && [ $((_now - _last)) -ge "$_ifs" ] 2>/dev/null || continue
+        idle_wd_hold
         # Mark first so veradroid-input immediately knows to thaw if input arrives mid-freeze
         : > "$W/idlefz"
         echo FROZEN > "$FZ/freezer.state" 2>/dev/null || { rm -f "$W/idlefz"; continue; }

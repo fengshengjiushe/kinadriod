@@ -200,12 +200,23 @@ single_app_active() {
 }
 
 smooth_apply() {
-    case "$KFB_SMOOTH" in
-        1) KFB_MODE=2; KFB_HOLD=0;  KFB_SETTLE=20; KFB_SCROLLWFM=0 ;;
-        2) KFB_MODE=1; KFB_HOLD=0;  KFB_SETTLE=25; KFB_SCROLLWFM=0 ;;
-        3) KFB_MODE=1; KFB_HOLD=0;  KFB_SETTLE=30; KFB_SCROLLWFM=0 ;;
-        4) KFB_MODE=2; KFB_HOLD=0;  KFB_SETTLE=15; KFB_SCROLLWFM=1 ;;
-        *) KFB_SMOOTH=0 ;;
+    case "$(uname -r 2>/dev/null)" in
+        4.9.*|5.*|6.*)
+            case "$KFB_SMOOTH" in
+                1) KFB_PACE=1; KFB_MODE=2; KFB_HOLD=0;  KFB_SETTLE=15; KFB_CLEAN=260; KFB_REAGL_MIN=75; KFB_SCROLLWFM=0; KFB_SCROLLDU=0;   KFB_SCROLLDELAY=260; KFB_GCN=15 ;;
+                2) KFB_PACE=1; KFB_MODE=0; KFB_HOLD=0;  KFB_SETTLE=15; KFB_CLEAN=240; KFB_REAGL_MIN=22; KFB_SCROLLWFM=0; KFB_SCROLLDU=240; KFB_SCROLLDELAY=240; KFB_GCN=18 ;;
+                3) KFB_PACE=0; KFB_MODE=1; KFB_HOLD=35; KFB_SETTLE=50; KFB_CLEAN=0;   KFB_REAGL_MIN=20; KFB_SCROLLWFM=0; KFB_SCROLLDU=0;   KFB_SCROLLDELAY=240; KFB_GCN=0 ;;
+                4) KFB_PACE=1; KFB_MODE=2; KFB_HOLD=0;  KFB_SETTLE=20; KFB_CLEAN=300; KFB_REAGL_MIN=85; KFB_SCROLLWFM=1; KFB_SCROLLDU=0;   KFB_SCROLLDELAY=260; KFB_GCN=12 ;;
+                *) KFB_SMOOTH=0 ;;
+            esac ;;
+        *)
+            case "$KFB_SMOOTH" in
+                1) KFB_MODE=2; KFB_HOLD=0;  KFB_SETTLE=20; KFB_SCROLLWFM=0 ;;
+                2) KFB_MODE=1; KFB_HOLD=0;  KFB_SETTLE=25; KFB_SCROLLWFM=0 ;;
+                3) KFB_MODE=1; KFB_HOLD=0;  KFB_SETTLE=30; KFB_SCROLLWFM=0 ;;
+                4) KFB_MODE=2; KFB_HOLD=0;  KFB_SETTLE=15; KFB_SCROLLWFM=1 ;;
+                *) KFB_SMOOTH=0 ;;
+            esac ;;
     esac
 }
 
@@ -213,7 +224,15 @@ settings_load() {
     settings_defaults
     MODEL_SUB=$(model_sub)
     case "$(uname -r 2>/dev/null)" in
-        3.*|4.1.*) [ -f "$VD/models/old-base.conf" ] && . "$VD/models/old-base.conf" ;;
+        3.*|4.1.*)
+            [ -f "$VD/models/old-base.conf" ] && . "$VD/models/old-base.conf" ;;
+        4.9.*|5.*|6.*)
+            # Modern k49/pw6/Colorsoft: disable legacy 1-page framebuffer lock & run smooth 30Hz pipeline
+            KFB_ONEPAGE=0
+            KFB_HZ=30
+            KFB_FLASH=0
+            KFB_DITHER=3
+            KFB_FASTIO=1 ;;
     esac
     [ -n "$MODEL_SUB" ] && [ -f "$VD/models/$MODEL_SUB.conf" ] && . "$VD/models/$MODEL_SUB.conf"
     [ -f "$VD/boot/mini-config.conf" ] && . "$VD/boot/mini-config.conf"
@@ -221,7 +240,7 @@ settings_load() {
     # Keep SINGLE_APP synchronized with ACTIVE_APP (or APP_1) for MiniStub compatibility
     [ -z "$ACTIVE_APP" ] && ACTIVE_APP=${APP_1:-$SINGLE_APP}
     [ -z "$SINGLE_APP" ] && SINGLE_APP=$ACTIVE_APP
-    if [ "${KFB_COLOR:-0}" = 1 ]; then KFB_Y8=0; KFB_RGB565=0; fi
+    if [ "${KFB_COLOR:-0}" = 1 ]; then KFB_Y8=0; KFB_RGB565=0; KFB_ONEPAGE=0; fi
     smooth_apply
     [ "$(kindle_ui_mode)" = stop ] && RETURN_MODE=off
 }

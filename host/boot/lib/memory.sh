@@ -44,8 +44,13 @@ lmk_tune() {
 
 heap_values() {
     _hm=$(awk '/^MemTotal:/{print $2}' /proc/meminfo)
-    _hg=128m; _hs=192m
-    [ -n "$_hm" ] && [ "$_hm" -lt 400000 ] && { _hg=64m; _hs=128m; }
+    if [ -n "$_hm" ] && [ "$_hm" -ge 750000 ] 2>/dev/null; then
+        _hg=256m; _hs=512m
+    elif [ -n "$_hm" ] && [ "$_hm" -lt 400000 ] 2>/dev/null; then
+        _hg=64m; _hs=128m
+    else
+        _hg=128m; _hs=192m
+    fi
     echo "${HEAP_GROWTH:-$_hg} ${HEAP_SIZE:-$_hs}"
 }
 
@@ -64,36 +69,61 @@ _bp_set() { # file key val
 heap_fix() {
     _f=$R/system/build.prop
     [ -f "$_f" ] || return 0
+    _hm=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null)
     set -- $(heap_values); _hg=$1; _hs=$2
-    _bp_set "$_f" dalvik.vm.heapstartsize "${HEAP_START:-6m}"
-    _bp_set "$_f" dalvik.vm.heapgrowthlimit "$_hg"
-    _bp_set "$_f" dalvik.vm.heapsize "$_hs"
-    _bp_set "$_f" dalvik.vm.heapminfree 512k
-    _bp_set "$_f" dalvik.vm.heapmaxfree 2m
-    _bp_set "$_f" dalvik.vm.heaptargetutilization 0.75
-    _bp_set "$_f" ro.config.low_ram true
-    _bp_set "$_f" ro.config.max_starting_bg "${MAX_STARTING_BG:-1}"
-    _bp_set "$_f" ro.sys.fw.bg_apps_limit 1
+    if [ -n "$_hm" ] && [ "$_hm" -ge 750000 ] 2>/dev/null; then
+        # High-RAM (1 GB+) Kindles (Colorsoft / PW6 / PW7 / Scribe): generous heap & HWUI cache for 32bpp CFA covers
+        _bp_set "$_f" dalvik.vm.heapstartsize "${HEAP_START:-16m}"
+        _bp_set "$_f" dalvik.vm.heapgrowthlimit "$_hg"
+        _bp_set "$_f" dalvik.vm.heapsize "$_hs"
+        _bp_set "$_f" dalvik.vm.heapminfree 2m
+        _bp_set "$_f" dalvik.vm.heapmaxfree 8m
+        _bp_set "$_f" dalvik.vm.heaptargetutilization 0.75
+        _bp_set "$_f" ro.config.low_ram false
+        _bp_set "$_f" ro.config.max_starting_bg "${MAX_STARTING_BG:-2}"
+        _bp_set "$_f" ro.sys.fw.bg_apps_limit 2
+        _bp_set "$_f" dalvik.vm.dex2oat-threads 2
+        _bp_set "$_f" dalvik.vm.image-dex2oat-threads 2
+        _bp_set "$_f" dalvik.vm.jitmaxsize 16m
+        _bp_set "$_f" ro.hwui.texture_cache_size 32
+        _bp_set "$_f" ro.hwui.layer_cache_size 16
+        _bp_set "$_f" ro.hwui.path_cache_size 8
+        _bp_set "$_f" ro.hwui.shape_cache_size 4
+        _bp_set "$_f" ro.hwui.gradient_cache_size 1
+        _bp_set "$_f" ro.hwui.drop_shadow_cache_size 2
+        _bp_set "$_f" ro.hwui.r_buffer_cache_size 4
+        _hdesc="1GB high-ram 16m/$_hg/$_hs + HWUI(32m)"
+    else
+        # 512 MB / 256 MB Kindles (KV / PW3 / PW4 / KPW5 / KT6): ultra-slim heap & HWUI caches
+        _bp_set "$_f" dalvik.vm.heapstartsize "${HEAP_START:-6m}"
+        _bp_set "$_f" dalvik.vm.heapgrowthlimit "$_hg"
+        _bp_set "$_f" dalvik.vm.heapsize "$_hs"
+        _bp_set "$_f" dalvik.vm.heapminfree 512k
+        _bp_set "$_f" dalvik.vm.heapmaxfree 2m
+        _bp_set "$_f" dalvik.vm.heaptargetutilization 0.75
+        _bp_set "$_f" ro.config.low_ram true
+        _bp_set "$_f" ro.config.max_starting_bg "${MAX_STARTING_BG:-1}"
+        _bp_set "$_f" ro.sys.fw.bg_apps_limit 1
+        _bp_set "$_f" dalvik.vm.dex2oat-threads 1
+        _bp_set "$_f" dalvik.vm.image-dex2oat-threads 1
+        _bp_set "$_f" dalvik.vm.jitmaxsize 8m
+        _bp_set "$_f" ro.hwui.texture_cache_size 8
+        _bp_set "$_f" ro.hwui.layer_cache_size 4
+        _bp_set "$_f" ro.hwui.path_cache_size 2
+        _bp_set "$_f" ro.hwui.shape_cache_size 1
+        _bp_set "$_f" ro.hwui.gradient_cache_size 0.5
+        _bp_set "$_f" ro.hwui.drop_shadow_cache_size 1
+        _bp_set "$_f" ro.hwui.r_buffer_cache_size 1
+        _hdesc="low-ram 6m/$_hg/$_hs + slim HWUI(8m)"
+    fi
     _bp_set "$_f" persist.sys.strictmode.disable true
     _bp_set "$_f" pm.dexopt.first-boot verify-at-runtime
     _bp_set "$_f" pm.dexopt.install verify-at-runtime
     _bp_set "$_f" pm.dexopt.bg-dexopt verify-at-runtime
-    # ART JIT with profile collection for fast warm-up & smart speed-profile AOT
-    _bp_set "$_f" dalvik.vm.dex2oat-threads 1
-    _bp_set "$_f" dalvik.vm.image-dex2oat-threads 1
     _bp_set "$_f" dalvik.vm.usejit true
     _bp_set "$_f" dalvik.vm.usejitprofiles true
-    _bp_set "$_f" dalvik.vm.jitmaxsize 8m
     _bp_set "$_f" dalvik.vm.jitthreshold 1000
-    # Ultra-slim HWUI caches
     _bp_set "$_f" debug.hwui.render_dirty_regions false
-    _bp_set "$_f" ro.hwui.texture_cache_size 8
-    _bp_set "$_f" ro.hwui.layer_cache_size 4
-    _bp_set "$_f" ro.hwui.path_cache_size 2
-    _bp_set "$_f" ro.hwui.shape_cache_size 1
-    _bp_set "$_f" ro.hwui.gradient_cache_size 0.5
-    _bp_set "$_f" ro.hwui.drop_shadow_cache_size 1
-    _bp_set "$_f" ro.hwui.r_buffer_cache_size 1
     _bp_set "$_f" persist.sys.scrollingcache 3
     _bp_set "$_f" ro.logd.size 16K
     _bp_set "$_f" persist.log.tag E
@@ -103,12 +133,17 @@ heap_fix() {
         kv)  _mn="Kindle Voyage" ;;
         pw3) _mn="Kindle Paperwhite 3" ;;
         pw2) _mn="Kindle Paperwhite 2" ;;
+        pw4) _mn="Kindle Paperwhite 4" ;;
+        pw5) _mn="Kindle Paperwhite 5" ;;
+        pw6) _mn="Kindle Paperwhite 6" ;;
+        cs)  _mn="Kindle Colorsoft" ;;
+        ksc) _mn="Kindle Scribe Colorsoft" ;;
         *)   _mn="Kindle" ;;
     esac
     _bp_set "$_f" ro.product.model "$_mn"
     _bp_set "$_f" ro.product.brand Kindle
     _bp_set "$_f" ro.product.manufacturer Amazon
-    t "memory: heap 6m/$_hg/$_hs + low_ram + JIT(8m+profiles) + slim HWUI"
+    t "memory: $_hdesc (model=$_mn)"
 }
 
 swapon_prio() {
