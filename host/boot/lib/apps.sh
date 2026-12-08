@@ -104,10 +104,10 @@ launch_app() {
         _kills=
         for _other in $(list_user_apps); do
             [ "$_other" = "$_target" ] && continue
-            pidof "$_other" >/dev/null 2>&1 && _kills="$_kills am force-stop $_other;"
+            pkg_pids "$_other" >/dev/null 2>&1 && _kills="$_kills am force-stop $_other;"
         done
         # Reclaim VeraIME (~15-20 MB RAM) when switching into WeRead reading mode (only if running)
-        if [ "$_target" = "com.tencent.weread.eink" ] && pidof com.veradroid.ime >/dev/null 2>&1; then
+        if [ "$_target" = "com.tencent.weread.eink" ] && pkg_pids com.veradroid.ime >/dev/null 2>&1; then
             _kills="$_kills am force-stop com.veradroid.ime;"
         fi
         [ -n "$_kills" ] && adb_sh_t 15 "$_kills" >/dev/null 2>&1 || true
@@ -117,6 +117,7 @@ launch_app() {
     vd_conf_set "$SYS/settings.conf" ACTIVE_APP "$_target" 2>/dev/null || true
     vd_conf_set "$SYS/settings.conf" SINGLE_APP "$_target" 2>/dev/null || true
     [ -d "$X" ] && printf '%s\n' "$_target" > "$X/fg" 2>/dev/null || true
+    [ -d "$X" ] && touch "$X/lasttouch" 2>/dev/null || true
     settings_publish
     status_write
     # On cold boot, KioskActivity already launches SINGLE_APP in-process (zero extra JVM!).
@@ -125,7 +126,7 @@ launch_app() {
     if [ "$_mode" = boot ]; then
         _w=0
         while [ $_w -lt 8 ]; do
-            pidof "$_target" >/dev/null 2>&1 && { _running=1; break; }
+            pkg_pids "$_target" >/dev/null 2>&1 && { _running=1; break; }
             usleep 500000; _w=$((_w + 1))
         done
     fi
@@ -133,7 +134,7 @@ launch_app() {
         adb_sh_t 15 "monkey -p $_target -c android.intent.category.LAUNCHER 1" >/dev/null 2>&1 || true
         _w=0
         while [ $_w -lt 8 ]; do
-            pidof "$_target" >/dev/null 2>&1 && break
+            pkg_pids "$_target" >/dev/null 2>&1 && break
             usleep 500000; _w=$((_w + 1))
         done
     fi
@@ -266,15 +267,18 @@ weread_slim_once() {
     ' >/dev/null 2>&1 && : > "$SYS/data/.vd-weread-slim" 2>/dev/null && t "apps: slimmed 12 WeRead background/push/:seg components" || true
 }
 
-# Lightweight cache cap for WeRead (>40MB) and EinkBro WebView (>30MB) on boot (never touches books/databases/login)
+# Lightweight cache cap for WeRead image/http cache (>80MB) and EinkBro WebView (>40MB) on boot
 app_cache_guard() {
     _wc=$SYS/data/data/com.tencent.weread.eink/cache
-    if [ -d "$_wc" ] && [ "$(du -sk "$_wc" 2>/dev/null | awk '{print $1+0}')" -gt 40960 ] 2>/dev/null; then
-        rm -rf "$_wc/image_cache"/* "$_wc/http_cache"/* "$_wc"/okhttp*/* 2>/dev/null || true
-        t "apps: trimmed WeRead image/http cache"
+    if [ -d "$_wc" ]; then
+        _wsz=$(du -sk "$_wc/image_cache" "$_wc/http_cache" 2>/dev/null | awk '{s+=$1} END{print s+0}')
+        if [ "${_wsz:-0}" -gt 81920 ] 2>/dev/null; then
+            rm -rf "$_wc/image_cache"/* "$_wc/http_cache"/* "$_wc"/okhttp*/* 2>/dev/null || true
+            t "apps: trimmed WeRead image/http cache (${_wsz}KB)"
+        fi
     fi
     _ec=$SYS/data/data/info.plateaukao.einkbro/cache
-    if [ -d "$_ec" ] && [ "$(du -sk "$_ec" 2>/dev/null | awk '{print $1+0}')" -gt 30720 ] 2>/dev/null; then
+    if [ -d "$_ec" ] && [ "$(du -sk "$_ec" 2>/dev/null | awk '{print $1+0}')" -gt 40960 ] 2>/dev/null; then
         rm -rf "$_ec/WebView/Default/HTTP Cache"/* "$_ec/org.chromium.android_webview"/* 2>/dev/null || true
         t "apps: trimmed EinkBro WebView HTTP cache"
     fi
@@ -505,7 +509,9 @@ after_boot() {
     (
         _stop_audio=
         [ "${SINGLE_APP_AUDIO:-1}" != 1 ] && _stop_audio="stop audioserver;"
-        adb_sh_t 12 "${_stop_audio} stop mediaserver; stop drmserver; setprop pm.dexopt.install verify-at-runtime; setprop pm.dexopt.bg-dexopt verify-at-runtime; service call activity 51 i32 ${PROC_LIMIT:-2}; service call trust 5; appops set com.veradroid.mini SYSTEM_ALERT_WINDOW allow" >/dev/null 2>&1 || true
+        _fs_cmd=
+        [ -n "${FONT_SCALE:-}" ] && _fs_cmd="settings put system font_scale $FONT_SCALE;"
+        adb_sh_t 12 "${_stop_audio} stop mediaserver; stop drmserver; setprop pm.dexopt.install verify-at-runtime; setprop pm.dexopt.bg-dexopt verify-at-runtime; service call activity 51 i32 ${PROC_LIMIT:-2}; service call trust 5; appops set com.veradroid.mini SYSTEM_ALERT_WINDOW allow; ${_fs_cmd}" >/dev/null 2>&1 || true
         lmk_tune
         dns_apply
         app_cache_guard
@@ -539,8 +545,10 @@ after_boot() {
         t "apps: desktop ready (kinadriod flat e-ink home)"
     fi
 
-    # Pre-warm WeRead odex/.so in background & keep CPU turbo 12s for instant first app launch
-    ( weread_prewarm ) </dev/null >/dev/null 2>&1 &
+    # Pre-warm WeRead odex/.so in background on low-RAM Kindles (KV); on 1GB KC avoid competing with first launch I/O
+    if lowmem_ram 2>/dev/null; then
+        ( weread_prewarm ) </dev/null >/dev/null 2>&1 &
+    fi
     # If frontlight is 0 at boot, squash KV hardware dim LED (FL_LIPC0_DIM=1) to true 0
     _fl0=$(lipc-get-prop com.lab126.powerd flIntensity 2>/dev/null)
     if [ "$_fl0" = 0 ]; then
@@ -566,6 +574,19 @@ do_exit() {
     touch "$W/exit.ack" 2>/dev/null
     mkdir "$W/exiting" 2>/dev/null || return 0
     t "return to kindle requested"
+    # Snapshot crash/warning logcat & host CPU/RAM state to USB-visible kinadriod/logs/ before container stops (0 idle cost)
+    mkdir -p "$VD/logs" 2>/dev/null || true
+    {
+        echo "=== $(date '+%Y-%m-%d %H:%M:%S') load=$(cat /proc/loadavg 2>/dev/null) ==="
+        free -m 2>/dev/null || head -n 6 /proc/meminfo 2>/dev/null
+        echo "--- SWAPS ---"
+        cat /proc/swaps 2>/dev/null
+        echo "--- LOOP DIO ---"
+        for _df in /sys/block/loop*/loop/dio; do [ -r "$_df" ] && echo "$_df=$(cat "$_df" 2>/dev/null) ($(cat "${_df%/dio}/backing_file" 2>/dev/null))"; done
+        echo "--- TOP ---"
+        top -bn1 2>/dev/null | head -n 25 || ps w 2>/dev/null | head -n 30
+    } > "$VD/logs/host-diag.log" 2>/dev/null || true
+    adb_sh_t 3 'echo "=== CRASH ==="; logcat -d -b crash -t 50 2>/dev/null; echo "=== DISPLAYED ==="; logcat -d -t 40 ActivityManager:I *:S 2>/dev/null | grep -E "START|Displayed|ANR|Died|Force" | tail -n 30; echo "=== MAIN(W/E) ==="; logcat -d -t 80 *:W 2>/dev/null' > "$VD/logs/android-last.log" 2>/dev/null || true
     log_release
     sh "$VD/boot/stop.sh" >/dev/null 2>&1
     exit 0
@@ -612,9 +633,21 @@ cmd_listen() {
                 settings_load; settings_publish
                 epd_send SET "$KFB_CONTRAST" "$KFB_DITHER" "$KFB_FLASH" "$KFB_INVERT" "$KFB_MODE" "$KFB_SETTLE" 0 0
                 status_write ;;
+            color)
+                case "$_arg" in 0|1|2)
+                    vd_conf_set "$SYS/settings.conf" KFB_COLOR "$_arg"
+                    settings_load; settings_publish
+                    epd_send COLOR "$_arg"
+                    status_write ;;
+                esac ;;
             status)  media_lists_publish; status_write ;;
             apply)   settings_apply ;;
             light)   case "$_arg" in [0-9]|[0-9][0-9]) light_set "$_arg" ;; esac ;;
+            warmth)
+                case "$_arg" in [0-9]|[0-9][0-9])
+                    vd_timeout 5 lipc-set-prop -i com.lab126.powerd currentAmberLevel "$_arg" >/dev/null 2>&1 || true
+                    status_write ;;
+                esac ;;
             wifi)
                 case "$_arg" in 0|1)
                     # Optimistically update status file immediately so reopening panel reflects user toggle right away
@@ -628,22 +661,33 @@ cmd_listen() {
                   status_write ) </dev/null >/dev/null 2>&1 3>&- & ;;
             prep)
                 case "$_arg" in ''|*[!A-Za-z0-9_.]*) ;; *)
+                    [ -d "$X" ] && touch "$X/lasttouch" 2>/dev/null || true
                     cpu_launch_boost 20
                     ( if [ "${DUAL_APP_EXCLUSIVE:-1}" = 1 ]; then
                           _kills=
                           for _other in $(list_user_apps); do
                               [ "$_other" = "$_arg" ] && continue
-                              pidof "$_other" >/dev/null 2>&1 && _kills="$_kills am force-stop $_other;"
+                              pkg_pids "$_other" >/dev/null 2>&1 && _kills="$_kills am force-stop $_other;"
                           done
-                          if [ "$_arg" = "com.tencent.weread.eink" ] && pidof com.veradroid.ime >/dev/null 2>&1; then
+                          if [ "$_arg" = "com.tencent.weread.eink" ] && pkg_pids com.veradroid.ime >/dev/null 2>&1; then
                               _kills="$_kills am force-stop com.veradroid.ime;"
                           fi
                           [ -n "$_kills" ] && adb_sh_t 15 "$_kills" >/dev/null 2>&1 || true
                       fi
                       ACTIVE_APP=$_arg; SINGLE_APP=$_arg
                       vd_conf_set "$SYS/settings.conf" ACTIVE_APP "$_arg" 2>/dev/null || true
-                      sleep 2
-                      app_protect "$_arg"
+                      sleep 3
+                      if pkg_pids "$_arg" >/dev/null 2>&1; then
+                          app_protect "$_arg"
+                      else
+                          t "apps: $_arg not running 3s after tap, dumping diagnostics"
+                          mkdir -p "$VD/logs" 2>/dev/null || true
+                          {
+                              echo "=== $(date '+%Y-%m-%d %H:%M:%S') launch check failed: $_arg ==="
+                              echo "aot.busy=$(cat "$X/ctl/aot.busy" 2>/dev/null || echo none) installing=$(ls "$X/ctl/installing.apk" 2>/dev/null || echo none)"
+                              adb_sh_t 6 "pm path $_arg 2>&1; echo '--- CRASH ---'; logcat -d -b crash -t 50 2>&1; echo '--- MAIN(W/E) ---'; logcat -d -t 60 *:W 2>&1"
+                          } > "$VD/logs/launch-err.log" 2>/dev/null || true
+                      fi
                       status_write ) </dev/null >>"$LOG" 2>&1 3>&- & ;;
                 esac ;;
             aotall|aotweread)
@@ -669,24 +713,25 @@ cmd_listen() {
             scanapks)
                 ( install_pending_apks; status_write ) </dev/null >>"$LOG" 2>&1 3>&- & ;;
             panel)
-                # Fast ~0.2s crisp panel via inotify (with KFB_MODE=1 true 16-level GL16 grayscale on all rects, zero DU broken ink & zero flash!)
+                # Instant 0ms-delay panel via inotify (uses pkg_pids so 18-char com.veradroid.mini matches on 5.18 procps!)
                 _vd_uniq _pts
-                ( status_write; media_lists_publish ) </dev/null >/dev/null 2>&1 3>&- &
                 (
-                    usleep 120000 2>/dev/null || true
-                    if pidof com.veradroid.mini >/dev/null 2>&1 && [ -d "$X/ctl" ]; then
+                    if pkg_pids com.veradroid.mini >/dev/null 2>&1 && [ -d "$X/ctl" ]; then
                         printf '%s\n' "$_pts" > "$X/ctl/panel.req.tmp" 2>/dev/null \
                             && chmod 644 "$X/ctl/panel.req.tmp" 2>/dev/null \
                             && mv -f "$X/ctl/panel.req.tmp" "$X/ctl/panel.req" 2>/dev/null
+                        ( status_write; media_lists_publish ) </dev/null >/dev/null 2>&1 &
                         _i=0
-                        while [ $_i -lt 5 ]; do
+                        while [ $_i -lt 10 ]; do
                             usleep 100000 2>/dev/null || sleep 1
                             [ "$(cat "$X/home/panel.ack" 2>/dev/null)" = "$_pts" ] && exit 0
                             _i=$((_i + 1))
                         done
+                    else
+                        ( status_write; media_lists_publish ) </dev/null >/dev/null 2>&1 &
                     fi
                     # Fallback if MiniStub process wasn't resident
-                    adb_sh_t 10 "am start -f 0x18080000 -n ${PANEL_COMPONENT:-com.veradroid.mini/.MiniPanelActivity}" >/dev/null 2>&1
+                    adb_sh_t 10 "am start -f 0x10810000 -n ${PANEL_COMPONENT:-com.veradroid.mini/.MiniPanelActivity}" >/dev/null 2>&1
                 ) </dev/null >/dev/null 2>&1 3>&- & ;;
         esac
     done

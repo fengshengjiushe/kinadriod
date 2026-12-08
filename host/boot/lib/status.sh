@@ -8,6 +8,13 @@ status_write() {
     _chg=$(lipc-get-prop "$_p" isCharging 2>/dev/null)
     _fl=$(lipc-get-prop "$_p" flIntensity 2>/dev/null)
     _flmax=$(lipc-get-prop "$_p" flMaxIntensity 2>/dev/null)
+    if [ "${FL_WARM:-lipc}" != none ] && [ "${HAS_WARMTH:-1}" != 0 ]; then
+        _warm=$(lipc-get-prop "$_p" currentAmberLevel 2>/dev/null)
+    else
+        _warm=
+    fi
+    _haswarm=0
+    case "$_warm" in [0-9]|[0-9][0-9]) _haswarm=1 ;; *) _warm=0 ;; esac
     _wifi=$(wifi_state)
     _hasbt=$(bt_available)
     _bt=0; [ "$_hasbt" = 1 ] && _bt=$(bt_state)
@@ -20,8 +27,9 @@ status_write() {
         echo "charging=${_chg:-0}"
         echo "light=${_fl:-0}"
         echo "lightmax=${_flmax:-24}"
-        echo "warmth=0"
-        echo "haswarmth=0"
+        echo "warmth=${_warm:-0}"
+        echo "warmmax=24"
+        echo "haswarmth=${_haswarm:-0}"
         echo "haslight=1"
         echo "hasanim=0"
         echo "wifi=${_wifi:-1}"
@@ -35,7 +43,7 @@ status_write() {
         echo "turbo=1"
         echo "minibuild=ultra-2app"
         _kv=$(tr -d ' \r\n' < "$VD/version" 2>/dev/null || true)
-        echo "version=${_kv:-1.2.2}"
+        echo "version=${_kv:-1.2.3}"
         echo "model=${MODEL_SUB:-kv}"
         echo "app1=${APP_1:-}"
         echo "app2=${APP_2:-}"

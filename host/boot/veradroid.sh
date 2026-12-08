@@ -112,6 +112,7 @@ zram_on
 slim_apply
 su_hide
 readahead_on
+loopdio_on
 net_setup
 netd_hostnet_fix
 ensure_installd_dirs

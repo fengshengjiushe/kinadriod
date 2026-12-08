@@ -132,6 +132,11 @@ display_prepare() {
         : > "$X/fb.y8"; chown 1000:1000 "$X/fb.y8" 2>/dev/null; chmod 0660 "$X/fb.y8" 2>/dev/null
     fi
     chmod 0644 "$X/info" "$X/model" "$X/hwc.off" "$X/hz" "$X/hwc.dim" "$X/onepage" "$X/rgb565" "$X/y8" "$X/fastio" 2>/dev/null || true
+    # Publish minimal upstream OEC E-Ink rules (disables inertial fling/scroll animations in WeRead & EinkBro) if ROM supports ro.vd.oec
+    if grep -q '^ro\.vd\.oec=[1-9]' "$R/system/build.prop" 2>/dev/null; then
+        printf 'com.tencent.weread.eink OEC_FLING=1;OEC_TOAST=1;OEC_DLGBORDER=1;OEC_SMOOTH=1\ncom.tencent.weread OEC_FLING=1;OEC_TOAST=1;OEC_DLGBORDER=1;OEC_SMOOTH=1\ninfo.plateaukao.einkbro OEC_FLING=1;OEC_TOAST=1;OEC_WBLACK=1\n' > "$X/appoec" 2>/dev/null \
+            && chmod 644 "$X/appoec" 2>/dev/null || true
+    fi
     kfb_home_chown
     media_lists_publish
 }
@@ -141,22 +146,7 @@ display_start() {
     : > "$W/epd.log"
     case "${KFB_SCROLLWFM:-0}" in 1|a2) _sa2=1 ;; *) _sa2=0 ;; esac
     case "$(uname -r 2>/dev/null)" in
-        4.9.*|5.*|6.*)
-            _epd_color=
-            case "$(uname -r 2>/dev/null)" in 5.*|6.*) _epd_color="--color ${KFB_COLOR:-1}" ;; esac
-            "$VD/bin/veradroid-epd" run "$X/fb" "$X/epd.fifo" "$X/ctl" \
-                --w "${viewWidth:-1272}" --h "${viewHeight:-1696}" \
-                --contrast "${KFB_CONTRAST:-1.2}" --dither "${KFB_DITHER:-3}" --flash "${KFB_FLASH:-0}" \
-                --invert "${KFB_INVERT:-0}" --lightf "${KFB_LIGHTF:-0}" --darken "${KFB_DARKEN:-0}" $_epd_color \
-                --y8 "$(y8_enabled && echo 1 || echo 0)" --mode "${KFB_MODE:-0}" --settle "${KFB_SETTLE:-15}" \
-                --hold "${KFB_HOLD:-0}" --pace "${KFB_PACE:-1}" --clean "${KFB_CLEAN:-240}" \
-                --scroll-delay "${KFB_SCROLLDELAY:-240}" --scroll-style "${KFB_SCROLLSTYLE:-1}" \
-                --scroll-a2 "$_sa2" --scroll-du "${KFB_SCROLLDU:-240}" \
-                --img-gray "${KFB_IMG:-0}" --gcn "${KFB_GCN:-18}" --mono 0 \
-                --max-defer "${KFB_MAXDEFER:-1200}" --flip-input 2000 --reagl-min "${KFB_REAGL_MIN:-22}" \
-                --anim-mode 0 --swipe "${KFB_SWIPE:-1}" --pwrdown "${KFB_PWRDOWN:-1500}" \
-                $(rot_args) >>"$W/epd.log" 2>&1 & ;;
-        *)
+        3.*|4.1.*)
             "$VD/bin/veradroid-epd" run "$X/fb" "$X/epd.fifo" "$X/ctl" \
                 --w "${viewWidth:-1072}" --h "${viewHeight:-1448}" \
                 --contrast "${KFB_CONTRAST:-1.3}" --dither "${KFB_DITHER:-0}" --flash "${KFB_FLASH:-12}" \
@@ -165,18 +155,28 @@ display_start() {
                 --hold "${KFB_HOLD:-0}" --flip-input 2000 --anim-mode 0 \
                 --scroll-delay "${KFB_SCROLLDELAY:-500}" --scroll-style "${KFB_SCROLLSTYLE:-1}" --scroll-a2 "$_sa2" \
                 $(rot_args) >>"$W/epd.log" 2>&1 & ;;
+        *)
+            _epd_color=
+            case "$(uname -r 2>/dev/null)" in 5.*|6.*) _epd_color="--color ${KFB_COLOR:-1}" ;; esac
+            "$VD/bin/veradroid-epd" run "$X/fb" "$X/epd.fifo" "$X/ctl" \
+                --w "${viewWidth:-1272}" --h "${viewHeight:-1696}" \
+                --contrast "${KFB_CONTRAST:-1.3}" --dither "${KFB_DITHER:-3}" --flash "${KFB_FLASH:-8}" \
+                --invert "${KFB_INVERT:-0}" --lightf "${KFB_LIGHTF:-0}" --darken "${KFB_DARKEN:-0}" $_epd_color \
+                --y8 "$(y8_enabled && echo 1 || echo 0)" --mode "${KFB_MODE:-0}" --settle "${KFB_SETTLE:-40}" \
+                --hold "${KFB_HOLD:-0}" --pace "${KFB_PACE:-1}" --clean "${KFB_CLEAN:-240}" \
+                --scroll-delay "${KFB_SCROLLDELAY:-240}" --scroll-style "${KFB_SCROLLSTYLE:-1}" --scroll-a2 "$_sa2" \
+                --scroll-du "${KFB_SCROLLDU:-240}" --img-gray "${KFB_IMG:-0}" --gcn "${KFB_GCN:-18}" \
+                --mono 0 --max-defer 1200 --flip-input 2000 --reagl-min "${KFB_REAGL_MIN:-22}" \
+                --anim-mode 0 --swipe 1 --pwrdown "${KFB_PWRDOWN:-1000}" \
+                $(rot_args) >>"$W/epd.log" 2>&1 & ;;
     esac
     _epd_pid=$!
     echo "$_epd_pid" > "$W/epd.pid"
-    if ! lowmem_ram && command -v chrt >/dev/null 2>&1; then
-        chrt -f -p 25 "$_epd_pid" >/dev/null 2>&1 || renice -n "${KFB_EPD_NICE:--8}" "$_epd_pid" >/dev/null 2>&1 || true
-    else
-        renice -n "${KFB_EPD_NICE:--8}" "$_epd_pid" >/dev/null 2>&1 || true
-    fi
+    renice -n "${KFB_EPD_NICE:--8}" "$_epd_pid" >/dev/null 2>&1 || true
     rot_deg > "$W/rotate"
     touch "$W/rotate.live"
     usleep 400000
-    t "display: epd pid $_epd_pid (${viewWidth:-1072}x${viewHeight:-1448} ${KFB_HZ:-30}Hz mode=${KFB_MODE:-0} pace=${KFB_PACE:-0} clean=${KFB_CLEAN:-0} color=${KFB_COLOR:-0})"
+    t "display: epd pid $_epd_pid (${viewWidth:-1072}x${viewHeight:-1448} ${KFB_HZ:-20}Hz mode=${KFB_MODE:-1} settle=${KFB_SETTLE:-25} pace=${KFB_PACE:-0} clean=${KFB_CLEAN:-0} gcn=${KFB_GCN:-0} scroll_du=${KFB_SCROLLDU:-0} color=${KFB_COLOR:-0} onepage=${KFB_ONEPAGE:-1} fastio=${KFB_FASTIO:-2})"
 }
 display_stop() { alive "$W/epd.pid" && kill "$(cat "$W/epd.pid")" 2>/dev/null; rm -f "$W/epd.pid" "$W/rotate" "$W/rotate.live"; }
 

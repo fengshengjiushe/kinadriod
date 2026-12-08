@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Minimal Kindle UI pause/stop/restore (supports KV 5.13 soft-float vdkaf-sf & newer armhf Kindles)
 FWD=$W/fw
-FW_BASE="mtp stored webreader kfxreader kfxview todo tmd rcm archive scanner stackdumpd"
+FW_BASE="mtp stored webreader kfxreader kfxview todo tmd rcm archive scanner stackdumpd phd dcm whisperd contentpackd fastmetrics"
 PM_PENDING=/var/local/platform-metrics/pending-notifications
 
 pm_pending_guard() {
@@ -88,6 +88,9 @@ framework_stop() {
     esac
     lipc-set-prop com.lab126.pillow disableEnablePillow disable 2>/dev/null
     killall -STOP awesome volumd 2>/dev/null
+    if [ "$FW_MODE" = freeze ]; then
+        killall -STOP KPPMainApp 2>/dev/null && echo KPPMainApp > "$FWD/frozen.procs" || true
+    fi
     DISPLAY=:0 xinput disable kindle-input-pt 2>/dev/null
     [ -n "${FRAMEWORK_AFTER_SAVE:-}" ] && eval "$FRAMEWORK_AFTER_SAVE"
     echo "$FW_MODE" > "$FWD/mode"
@@ -146,6 +149,11 @@ framework_start() {
     fi
     [ -x "$FBINK" ] && "$FBINK" -q -s 2>/dev/null
     DISPLAY=:0 xinput enable kindle-input-pt 2>/dev/null
+    if [ -s "$FWD/frozen.procs" ]; then
+        for _fp in $(cat "$FWD/frozen.procs" 2>/dev/null); do
+            killall -CONT "$_fp" 2>/dev/null || true
+        done
+    fi
     killall -CONT awesome 2>/dev/null
     if grep -qx mtp "$FWD/stopped" 2>/dev/null; then
         rm -f /var/run/upstart/mtp.restarts /var/local/upstart/mtp.restarts 2>/dev/null

@@ -47,6 +47,21 @@ alive() {
     [ -n "$_ap" ] && kill -0 "$_ap" 2>/dev/null
 }
 
+# Exact Android package PID lookup via /proc/*/cmdline (immune to 15-char /proc/comm truncation on 5.18 procps!)
+pkg_pids() {
+    [ -n "$1" ] || return 1
+    _pp_out=$(grep -Fl "$1" /proc/[0-9]*/cmdline 2>/dev/null | while IFS= read -r _pp_f; do
+        _pp_c=$(tr '\0' '\n' < "$_pp_f" 2>/dev/null | head -n 1)
+        if [ "$_pp_c" = "$1" ]; then
+            _pp_p=${_pp_f#/proc/}
+            echo "${_pp_p%/cmdline}"
+        fi
+    done)
+    [ -n "$_pp_out" ] || return 1
+    echo $_pp_out
+    return 0
+}
+
 vd_lock_alive() {
     [ -n "$1" ] && kill -0 "$1" 2>/dev/null && grep -q "boot/veradroid.sh" "/proc/$1/cmdline" 2>/dev/null
 }
@@ -179,11 +194,15 @@ wifi_state() {
 }
 wifi_set() {
     if [ "$1" = 0 ]; then
-        # True hardware Wi-Fi power-off (Kindle Airplane Mode); 15s timeout avoids cmd->volumd 10s stall abort!
-        vd_timeout 15 lipc-set-prop -i com.lab126.cmd wirelessEnable 0 >/dev/null 2>&1 || true
-        vd_timeout 8 lipc-set-prop -i com.lab126.wifid enable 0 >/dev/null 2>&1 || true
+        # Disable via disableInterfaces (5.18+) + wirelessEnable (all Kindles) + wifid enable 0 + interface down
+        _wd=$(wifi_dis wifi)
+        if [ -n "$_wd" ]; then
+            _wn=$(wifi_dis wan)
+            echo "{ wan = (${_wn:-0}), wifi = (1) }" | vd_timeout 8 lipc-hash-prop com.lab126.cmd disableInterfaces >/dev/null 2>&1 || true
+        fi
+        vd_timeout 10 lipc-set-prop -i com.lab126.cmd wirelessEnable 0 >/dev/null 2>&1 || true
+        vd_timeout 5 lipc-set-prop -i com.lab126.wifid enable 0 >/dev/null 2>&1 || true
         sleep 1
-        # Belt-and-suspenders: if wlan0 is still UP while cmd finishes, bring interface down immediately
         if [ -d /sys/class/net/wlan0 ]; then
             ip link set wlan0 down >/dev/null 2>&1 || ifconfig wlan0 down >/dev/null 2>&1 || true
         fi
@@ -191,15 +210,18 @@ wifi_set() {
         _wd=$(wifi_dis wifi)
         if [ -n "$_wd" ] && [ "$_wd" != 0 ]; then
             _wn=$(wifi_dis wan)
-            echo "{ wan = (${_wn:-0}), wifi = (0) }" | vd_timeout 15 lipc-hash-prop com.lab126.cmd disableInterfaces >/dev/null 2>&1 || true
+            echo "{ wan = (${_wn:-0}), wifi = (0) }" | vd_timeout 10 lipc-hash-prop com.lab126.cmd disableInterfaces >/dev/null 2>&1 || true
         fi
-        # Re-enable both wifid (5.18+ Colorsoft/PW6) and wirelessEnable (all Kindles) so Airplane Mode truly turns off
-        vd_timeout 8 lipc-set-prop -i com.lab126.wifid enable 1 >/dev/null 2>&1 || true
-        vd_timeout 15 lipc-set-prop -i com.lab126.cmd wirelessEnable 1 >/dev/null 2>&1 || true
-        vd_timeout 8 lipc-set-prop -s com.lab126.wifid ensureConnection "" >/dev/null 2>&1 || true
+        vd_timeout 5 lipc-set-prop -i com.lab126.wifid enable 1 >/dev/null 2>&1 || true
+        vd_timeout 10 lipc-set-prop -i com.lab126.cmd wirelessEnable 1 >/dev/null 2>&1 || true
+        vd_timeout 5 lipc-set-prop -s com.lab126.wifid ensureConnection "" >/dev/null 2>&1 || true
     fi
 }
 wifi_restore_iface() {
+    # Always hand wifid back to Kindle OS on exit so native Kindle Wi-Fi settings can never get stuck off (5.18+ P0 fix)
+    if [ "$(vd_timeout 5 lipc-get-prop com.lab126.wifid enable 2>/dev/null | tr -d ' \r\n')" = 0 ]; then
+        vd_timeout 5 lipc-set-prop -i com.lab126.wifid enable 1 >/dev/null 2>&1 || true
+    fi
     [ "$(wifi_dis wifi)" = 1 ] || return 0
     _wn=$(wifi_dis wan)
     echo "{ wan = (${_wn:-0}), wifi = (0) }" | vd_timeout 5 lipc-hash-prop com.lab126.cmd disableInterfaces >/dev/null 2>&1 || true

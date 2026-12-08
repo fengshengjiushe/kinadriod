@@ -43,6 +43,7 @@
         <activity
             android:name=".MiniPanelActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:taskAffinity="com.veradroid.mini.panel"
             android:launchMode="singleTop"
             android:excludeFromRecents="true"
             android:directBootAware="true"

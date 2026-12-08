@@ -140,7 +140,10 @@ RCADB
 }
 
 slim_prop_block() {
-    cat <<'PROPS'
+    _sp_ev=30
+    _sp_mt=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null)
+    [ -n "$_sp_mt" ] && [ "$_sp_mt" -ge 700000 ] 2>/dev/null && _sp_ev=60
+    cat <<PROPS
 ro.vd.mini=1
 ro.logd.size=16K
 persist.log.tag=E
@@ -155,7 +158,7 @@ config.disable_samplingprof=true
 config.disable_networktime=true
 config.disable_otadexopt=true
 config.disable_atlas=true
-windowsmgr.max_events_per_sec=30
+windowsmgr.max_events_per_sec=$_sp_ev
 PROPS
 }
 

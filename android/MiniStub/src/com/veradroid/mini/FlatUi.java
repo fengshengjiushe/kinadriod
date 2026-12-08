@@ -132,6 +132,15 @@ final class FlatUi {
             invalidate();
         }
 
+        private String labelPrefix = "背光";
+
+        void setLabelPrefix(String prefix) {
+            if (prefix != null && !prefix.isEmpty()) {
+                labelPrefix = prefix;
+                invalidate();
+            }
+        }
+
         void setLevel(int lv) {
             level = Math.max(0, Math.min(max, lv));
             invalidate();
@@ -183,7 +192,7 @@ final class FlatUi {
             c.drawRect(half, half, w - half, h - half, pStroke);
 
             // Centered flat level text with automatic B/W contrast
-            String label = level <= 0 ? "背光 关 (0/" + max + ")" : ("背光 " + level + " / " + max);
+            String label = level <= 0 ? (labelPrefix + " 关 (0/" + max + ")") : (labelPrefix + " " + level + " / " + max);
             float cx = w / 2f;
             Paint.FontMetrics fm = pText.getFontMetrics();
             float cy = h / 2f - (fm.ascent + fm.descent) / 2f;
@@ -360,11 +369,14 @@ final class FlatUi {
     }
 
     /** 100% Flat Monochrome E-Ink List Dialog (zero Android 3D AlertDialog shadows/bevels). */
-    static void showFlatListDialog(final Activity act, String title, final String[] items,
+    static void showFlatListDialog(final Context act, String title, final String[] items,
                                    int selectedIndex, final OnItemPickListener listener) {
         final Dialog dlg = new Dialog(act, android.R.style.Theme_Translucent_NoTitleBar);
         Window w = dlg.getWindow();
         if (w != null) {
+            if (!(act instanceof Activity)) {
+                w.setType(WindowManager.LayoutParams.TYPE_SYSTEM_ALERT);
+            }
             w.setBackgroundDrawableResource(android.R.color.transparent);
             w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
@@ -460,11 +472,14 @@ final class FlatUi {
     }
 
     /** 100% Flat Monochrome E-Ink Confirm / Info Dialog (zero 3D). */
-    static void showFlatConfirmDialog(final Activity act, String title, String message,
+    static void showFlatConfirmDialog(final Context act, String title, String message,
                                       String posText, final Runnable onPos, String negText) {
         final Dialog dlg = new Dialog(act, android.R.style.Theme_Translucent_NoTitleBar);
         Window w = dlg.getWindow();
         if (w != null) {
+            if (!(act instanceof Activity)) {
+                w.setType(WindowManager.LayoutParams.TYPE_SYSTEM_ALERT);
+            }
             w.setBackgroundDrawableResource(android.R.color.transparent);
             w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
@@ -535,7 +550,7 @@ final class FlatUi {
     }
 
     /** Shared font picker dialog (reads host-published /dev/kfb/ctl/fonts.list, 100% flat e-ink UI). */
-    static void showFontDialog(final Activity act, final String currentFont, final Runnable onSaved) {
+    static void showFontDialog(final Context act, final String currentFont, final Runnable onSaved) {
         final List<String> labels = new ArrayList<String>();
         final List<String> paths = new ArrayList<String>();
         String cur = currentFont != null ? currentFont.trim() : "";
@@ -591,7 +606,7 @@ final class FlatUi {
                         new Runnable() {
                             @Override public void run() {
                                 KfbBridge.sendCmd("restart");
-                                act.finish();
+                                if (act instanceof Activity) ((Activity) act).finish();
                             }
                         },
                         "稍后"
@@ -620,7 +635,7 @@ final class FlatUi {
     }
 
     /** Shared wallpaper settings dialog (3 modes, 100% flat e-ink UI). */
-    static void showWallpaperDialog(final Activity act, final String curMode, final boolean curTrans,
+    static void showWallpaperDialog(final Context act, final String curMode, final boolean curTrans,
                                     final String curOne, final Runnable onSaved) {
         final List<String> imgs = listWallpapers();
         int selIdx = "one".equals(curMode) ? 1 : ("kindle".equals(curMode) ? 2 : 0);
@@ -645,7 +660,7 @@ final class FlatUi {
         });
     }
 
-    private static void showSingleWallpaperPicker(final Activity act, final List<String> imgs,
+    private static void showSingleWallpaperPicker(final Context act, final List<String> imgs,
                                                   final String curOne, final Runnable onSaved) {
         if (imgs.isEmpty()) {
             showFlatConfirmDialog(act, "未找到自定义壁纸",

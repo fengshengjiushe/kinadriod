@@ -127,6 +127,14 @@ sqsh_mount() {
     done
     if [ -n "$_sq_ms" ] && [ -f "$R/system/priv-app/MiniStub/MiniStub.apk" ]; then
         if [ "$_sq_in_ns" = 1 ] || ! grep -q " $R/system/priv-app/MiniStub/MiniStub.apk " /proc/mounts 2>/dev/null; then
+            if [ "$_sq_in_ns" != 1 ]; then
+                _ms_sig=$(wc -c < "$_sq_ms" 2>/dev/null | tr -d ' ')
+                if [ -n "$_ms_sig" ] && [ "$(cat "$SYS/data/.vd-ministub-sz" 2>/dev/null)" != "$_ms_sig" ]; then
+                    rm -rf "$SYS/data/dalvik-cache/arm/system@priv-app@MiniStub@"* \
+                           "$SYS/data/dalvik-cache/profiles/com.veradroid.mini" 2>/dev/null || true
+                    printf '%s\n' "$_ms_sig" > "$SYS/data/.vd-ministub-sz" 2>/dev/null || true
+                fi
+            fi
             mount --bind "$_sq_ms" "$R/system/priv-app/MiniStub/MiniStub.apk" 2>/dev/null \
                 && { [ "$_sq_in_ns" = 1 ] || t "[sqsh] bound kinadriod MiniStub.apk"; } || true
         fi

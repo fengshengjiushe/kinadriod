@@ -46,7 +46,11 @@ netd_hostnet_fix() {
 }
 
 net_start() {
-    command -v iwconfig >/dev/null 2>&1 && iwconfig wlan0 power on 2>/dev/null || true
+    if command -v iw >/dev/null 2>&1; then
+        iw dev wlan0 set power_save on 2>/dev/null || true
+    elif command -v iwconfig >/dev/null 2>&1; then
+        iwconfig wlan0 power on 2>/dev/null || true
+    fi
     if [ "$(cat "$W/mode" 2>/dev/null)" = chroot ] || hostns; then
         hostnet_fix_rules
         hostnet_write

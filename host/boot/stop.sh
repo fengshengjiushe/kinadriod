@@ -93,12 +93,22 @@ done
 while grep -q " $R " /proc/mounts; do umount -l "$R" || break; done
 freezer_cleanup
 
+# Copy recent boot/EPD logs to USB-visible kinadriod/logs/ on clean exit for zero-SSH troubleshooting
+if [ -z "$STALE" ] && [ -z "$RS" ]; then
+    mkdir -p "$VD/logs" 2>/dev/null || true
+    [ -f "$LOG" ] && tail -c 65536 "$LOG" > "$VD/logs/kinadriod.log" 2>/dev/null || true
+    [ -f "$W/epd.log" ] && tail -c 16384 "$W/epd.log" > "$VD/logs/epd.log" 2>/dev/null || true
+    [ -f "$W/input.err" ] && tail -c 8192 "$W/input.err" > "$VD/logs/input.log" 2>/dev/null || true
+    [ -f "$SYS/data/anr/traces.txt" ] && head -n 180 "$SYS/data/anr/traces.txt" > "$VD/logs/anr-traces.txt" 2>/dev/null || true
+fi
+
 rm -f "$W/pid" "$W/unshare.pid" "$W/mode" "$W/frozen" "$W/saver_frozen" "$W/saver_nofreeze" \
       "$W/booted" "$W/splash.on" "$W/cmdline" "$W/sleep.cur" "$W/sleep.ev."* \
       "$W/epd.log" "$W/input.log" "$W/input.err" "$W/slirp.sock" "$W/slirp.log" "$W/exit.ack"
 rm -rf "$W/exiting" "$W/kfb"
 
 if [ -n "$STALE" ]; then
+    loopdio_restore 2>/dev/null || true
     zram_restore 2>/dev/null || true
     type sqsh_umount >/dev/null 2>&1 && sqsh_umount
     storage_umount
@@ -106,6 +116,7 @@ if [ -n "$STALE" ]; then
 fi
 
 readahead_restore 2>/dev/null || true
+loopdio_restore 2>/dev/null || true
 zram_restore 2>/dev/null || true
 [ -z "$SHUT" ] && [ -z "$RS" ] && splash_progress "正在返回 Kindle 书架..." 35 0
 [ -z "$RS" ] && wifi_restore_iface

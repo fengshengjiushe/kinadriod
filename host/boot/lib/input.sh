@@ -29,13 +29,13 @@ input_start() {
     gestures_write
     _ge=${TOUCH_EDGE_PX:-120}
     _fz_args=
-    if [ "${IDLE_FREEZE_S:-25}" -gt 0 ] 2>/dev/null && grep -qw freezer /proc/cgroups 2>/dev/null; then
+    if [ "${IDLE_FREEZE_S:-0}" -gt 0 ] 2>/dev/null && grep -qw freezer /proc/cgroups 2>/dev/null; then
         freezer_setup 2>/dev/null || true
         [ -w "$FZ/freezer.state" ] && _fz_args="--idle-mark $W/idlefz --idle-freezer $FZ/freezer.state --slirp-pid $W/slirp.pid"
     fi
     "$VD/bin/veradroid-input" "$REAL" "$W/input.log" "$VD/boot/action.sh" \
         --w "${viewWidth:-1072}" --h "${viewHeight:-1448}" \
-        --edge "$_ge" --window "${G_WINDOW:-0}" --edge-hold 100 --edge-swipe $((_ge * 2 / 3)) \
+        --edge "$_ge" --edge-top $((_ge + _ge / 4)) --window "${G_WINDOW:-0}" --edge-hold 60 --edge-swipe $((_ge / 2)) \
         --edge-back "${KFB_EDGE_BACK:-1}" --corner-ms 2000 \
         --flag "$W/nogestures" --inject "$W/inject" --gconf "$W/gestures" \
         --fg "$X/fg" --touch-stamp "$X/lasttouch" $_fz_args \

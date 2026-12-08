@@ -92,7 +92,7 @@ settings_defaults() {
     WATCHDOG_S=120
     CACHE_DEDUP=1
     CACHE_DEDUP_S=120
-    IDLE_FREEZE_S=15
+    IDLE_FREEZE_S=0
     SYSTEM_FONT=
     SAVER_MODE=rotate
     SAVER_ONE=
@@ -202,11 +202,12 @@ single_app_active() {
 smooth_apply() {
     case "$(uname -r 2>/dev/null)" in
         4.9.*|5.*|6.*)
+            # Mainline pw6/k49/Colorsoft smooth presets: PACE + CLEAN + REAGL + SCROLLDU + GCN
             case "$KFB_SMOOTH" in
-                1) KFB_PACE=1; KFB_MODE=2; KFB_HOLD=0;  KFB_SETTLE=15; KFB_CLEAN=260; KFB_REAGL_MIN=75; KFB_SCROLLWFM=0; KFB_SCROLLDU=0;   KFB_SCROLLDELAY=260; KFB_GCN=15 ;;
-                2) KFB_PACE=1; KFB_MODE=0; KFB_HOLD=0;  KFB_SETTLE=15; KFB_CLEAN=240; KFB_REAGL_MIN=22; KFB_SCROLLWFM=0; KFB_SCROLLDU=240; KFB_SCROLLDELAY=240; KFB_GCN=18 ;;
-                3) KFB_PACE=0; KFB_MODE=1; KFB_HOLD=35; KFB_SETTLE=50; KFB_CLEAN=0;   KFB_REAGL_MIN=20; KFB_SCROLLWFM=0; KFB_SCROLLDU=0;   KFB_SCROLLDELAY=240; KFB_GCN=0 ;;
-                4) KFB_PACE=1; KFB_MODE=2; KFB_HOLD=0;  KFB_SETTLE=20; KFB_CLEAN=300; KFB_REAGL_MIN=85; KFB_SCROLLWFM=1; KFB_SCROLLDU=0;   KFB_SCROLLDELAY=260; KFB_GCN=12 ;;
+                1) KFB_PACE=1; KFB_HOLD=0;  KFB_CLEAN=260; KFB_REAGL_MIN=75; KFB_MODE=2; KFB_SETTLE=15; KFB_SCROLLWFM=0; KFB_SCROLLDU=0;   KFB_SCROLLDELAY=260; KFB_IMG=0;  [ "${KFB_GCN:-0}" = 0 ] && [ "${KFB_FLASH:-8}" != 0 ] && KFB_GCN=15 ;;
+                2) KFB_PACE=1; KFB_HOLD=0;  KFB_CLEAN=240; KFB_REAGL_MIN=22; KFB_MODE=0; KFB_SETTLE=40; KFB_SCROLLWFM=0; KFB_SCROLLDU=240; KFB_SCROLLDELAY=240; KFB_IMG=0;  [ "${KFB_GCN:-0}" = 0 ] && [ "${KFB_FLASH:-8}" != 0 ] && KFB_GCN=18 ;;
+                3) KFB_PACE=0; KFB_HOLD=35; KFB_CLEAN=0;   KFB_REAGL_MIN=20; KFB_MODE=1; KFB_SETTLE=50; KFB_SCROLLWFM=0; KFB_SCROLLDU=0;   KFB_SCROLLDELAY=240; KFB_IMG=25 ;;
+                4) KFB_PACE=1; KFB_HOLD=0;  KFB_CLEAN=300; KFB_REAGL_MIN=85; KFB_MODE=2; KFB_SETTLE=15; KFB_SCROLLWFM=1; KFB_SCROLLDU=0;   KFB_SCROLLDELAY=260; KFB_IMG=0;  [ "${KFB_GCN:-0}" = 0 ] && [ "${KFB_FLASH:-8}" != 0 ] && KFB_GCN=15 ;;
                 *) KFB_SMOOTH=0 ;;
             esac ;;
         *)
@@ -228,21 +229,29 @@ settings_load() {
         3.*|4.1.*)
             [ -f "$VD/models/old-base.conf" ] && . "$VD/models/old-base.conf" ;;
         4.9.*|5.*|6.*)
-            # Modern k49/pw6/Colorsoft: disable legacy 1-page framebuffer lock, run smooth 30Hz & fast UI return
+            # Modern k49/pw6/Colorsoft: double-buffered (ONEPAGE=0) for tear-free 32bpp CFA, 60Hz zero-idle-wakeup VSync,
+            # full 2.0GHz burst (CPU_MAX_KHZ=0 + BOOST_MS=250 -> race-to-idle), 512MB total zram via zram_extra,
+            # EPDC --pwrdown 1000 for idle screen power saving, FASTIO=2, SCROLLDELAY=240, PROC_LIMIT=4, KINDLE_UI=stop.
+            ZRAM_MB=512
             KFB_ONEPAGE=0
-            KFB_HZ=30
-            KFB_FLASH=0
+            KFB_HZ=60
+            KFB_FLASH=8
             KFB_DITHER=3
-            KFB_FASTIO=1
-            IDLE_FREEZE_S=25
-            KINDLE_UI=auto ;;
+            KFB_FASTIO=2
+            KFB_SCROLLDELAY=240
+            KFB_PWRDOWN=1000
+            PROC_LIMIT=4
+            CPU_MAX_KHZ=0
+            BOOST_MS=250
+            IDLE_FREEZE_S=12
+            KINDLE_UI=stop ;;
     esac
     [ -n "$MODEL_SUB" ] && [ -f "$VD/models/$MODEL_SUB.conf" ] && . "$VD/models/$MODEL_SUB.conf"
     [ -f "$SYS/settings.conf" ] && . "$SYS/settings.conf"
     # Keep SINGLE_APP synchronized with ACTIVE_APP (or APP_1) for MiniStub compatibility
     [ -z "$ACTIVE_APP" ] && ACTIVE_APP=${APP_1:-$SINGLE_APP}
     [ -z "$SINGLE_APP" ] && SINGLE_APP=$ACTIVE_APP
-    if [ "${KFB_COLOR:-0}" = 1 ]; then KFB_Y8=0; KFB_RGB565=0; KFB_ONEPAGE=0; fi
+    if [ "${KFB_COLOR:-0}" = 1 ]; then KFB_Y8=0; KFB_RGB565=0; fi
     smooth_apply
     [ "$(kindle_ui_mode)" = stop ] && RETURN_MODE=off
 }
@@ -253,7 +262,7 @@ settings_publish() {
     _spt="$X/settings.tmp.$_spu"
     _sa=${ACTIVE_APP:-${APP_1:-$SINGLE_APP}}
     {
-        for _k in KFB_CONTRAST KFB_DITHER KFB_FLASH KFB_INVERT KFB_LIGHTF KFB_DARKEN \
+        for _k in KFB_CONTRAST KFB_DITHER KFB_FLASH KFB_INVERT KFB_LIGHTF KFB_DARKEN KFB_COLOR \
                   KFB_MODE KFB_SETTLE KFB_HOLD KFB_SMOOTH KFB_HWC KFB_HZ KFB_DIM \
                   KFB_ANIM_MODE KFB_GESTURES KFB_ROTATE KFB_AUTO_ROTATE \
                   RETURN_MODE KINDLE_UI APP_1 APP_2 ACTIVE_APP DUAL_APP_EXCLUSIVE MAX_APPS \
@@ -370,6 +379,15 @@ settings_apply() {
     fi
     epd_send SET "$KFB_CONTRAST" "$KFB_DITHER" "$KFB_FLASH" "$KFB_INVERT" "$KFB_MODE" "$KFB_SETTLE" "${KFB_LIGHTF:-0}" "${KFB_DARKEN:-0}"
     epd_send HOLD "${KFB_HOLD:-70}"
+    case "$(uname -r 2>/dev/null)" in
+        4.9.*|5.*|6.*)
+            epd_send PACE "${KFB_PACE:-1}"
+            epd_send CLEAN "${KFB_CLEAN:-240}"
+            epd_send REAGL "${KFB_REAGL_MIN:-22}"
+            epd_send SCROLLDU "${KFB_SCROLLDU:-240}"
+            epd_send IMG "${KFB_IMG:-0}"
+            epd_send GCN "${KFB_GCN:-18}" ;;
+    esac
     epd_send_scroll
     t "settings applied: smooth=$KFB_SMOOTH contrast=$KFB_CONTRAST flash=$KFB_FLASH invert=$KFB_INVERT"
 }

@@ -1,7 +1,7 @@
 {
-  "version": "1.2.2",
+  "version": "1.2.3",
   "ota_url_cn": "https://gitee.com/Heather_joyful/kinadriod/raw/main/ota/kinadriod-ota.tar.gz",
-  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.2/kinadriod-v1.2.2-ota.tar.gz",
-  "ota_sha256": "f48c1d09c97c9976e6f70a390b029547052b75b21675988be69fe072b04b1d25",
-  "notes": "新增桌面一键在线更新（多镜像+SHA-256校验，零后台耗电）；新增新装APK加速锁；深度修复Colorsoft/PW6/k49卡顿与残影（禁用ONEPAGE、启用v0.4智能防残影管线与1GB大堆/HWUI缓存）"
+  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.3/kinadriod-v1.2.3-ota.tar.gz",
+  "ota_sha256": "1d24b8c1c1a3b9cb1aa4c730af4b85f980e712873c050711c09815b345c3f59c",
+  "notes": "Colorsoft/PW6深度优化：开启LOOP_SET_DIRECT_IO与512MB双zram彻底解决微信读书卡顿闪退；对齐上游彩屏防花屏刷新管线(PACE/CLEAN/SCROLLDU/GCN)；重构秒开不透明悬浮控制面板并新增硬件色温调节条与彩屏黑白切换；新增12秒阅读空闲0%CPU冻眠与5.18+Wi-Fi归还修复（KV零影响）"
 }

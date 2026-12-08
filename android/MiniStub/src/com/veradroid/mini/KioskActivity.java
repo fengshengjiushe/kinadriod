@@ -173,6 +173,7 @@ public class KioskActivity extends Activity {
         btnPanel.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (QuickPanelOverlay.show(KioskActivity.this)) return;
                 Intent i = new Intent(KioskActivity.this, MiniPanelActivity.class);
                 i.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
                 startActivity(i);

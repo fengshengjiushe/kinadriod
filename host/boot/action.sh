@@ -7,9 +7,30 @@ W=/dev/shm/kinadriod
 X=$W/kfb
 SYS=/mnt/base-us/system/kinadriod
 
-# Fast path for touch poke (zero config sourcing, zero extra forks!)
+# Fast path for touch poke & top-swipe panel (zero config sourcing, zero extra forks!)
 if [ "$1" = poke ]; then
     lipc-set-prop -i com.lab126.powerd touchScreenSaverTimeout 1 2>/dev/null
+    exit 0
+fi
+if [ "$1" = panel ]; then
+    # Direct 2ms inotify wake to MiniStub QuickPanelOverlay (skips cmd_listen + pkg_pids round-trip!)
+    if [ -d "$X/ctl" ]; then
+        _pt="$$.$(cut -d' ' -f1 /proc/uptime 2>/dev/null || echo 0)"
+        printf '%s\n' "$_pt" > "$X/ctl/panel.req.tmp" 2>/dev/null \
+            && chmod 644 "$X/ctl/panel.req.tmp" 2>/dev/null \
+            && mv -f "$X/ctl/panel.req.tmp" "$X/ctl/panel.req" 2>/dev/null
+        (
+            _i=0
+            while [ $_i -lt 6 ]; do
+                usleep 100000 2>/dev/null || sleep 1
+                [ "$(cat "$X/home/panel.ack" 2>/dev/null)" = "$_pt" ] && exit 0
+                _i=$((_i + 1))
+            done
+            [ -p "$X/ctl/cmd" ] && printf '\npanel\n' > "$X/ctl/cmd" 2>/dev/null
+        ) </dev/null >/dev/null 2>&1 &
+        exit 0
+    fi
+    [ -p "$X/ctl/cmd" ] && ( printf '\npanel\n' > "$X/ctl/cmd" ) </dev/null >/dev/null 2>&1 &
     exit 0
 fi
 

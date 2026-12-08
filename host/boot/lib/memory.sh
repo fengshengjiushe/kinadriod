@@ -16,6 +16,8 @@ overcommit_restore() {
 LMK_SYS=/sys/module/lowmemorykiller/parameters
 lmk_kernel_tune() {
     [ -f "$LMK_SYS/minfree" ] || return 0
+    _lmt=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null)
+    [ -n "$_lmt" ] && [ "$_lmt" -lt 700000 ] || return 0
     _mf=$LMK_SYS/minfree; _ad=$LMK_SYS/adj
     [ -f "$W/lmk.state" ] || { cat "$_mf"; [ -f "$_ad" ] && cat "$_ad"; } > "$W/lmk.state" 2>/dev/null
     read -r _cur < "$_mf" 2>/dev/null
@@ -37,8 +39,14 @@ lmk_tune() {
     _s=/proc/$P/root/dev/socket/lmkd
     _i=0; while [ ! -S "$_s" ] && [ $_i -lt 20 ]; do sleep 1; _i=$((_i + 1)); done
     if [ -S "$_s" ]; then
-        "$VD/bin/vdlmk" "$_s" 2048:0 3072:100 4096:200 8192:300 14336:900 16384:906 >>"$LOG" 2>&1 \
-            && t "lmk: lmkd thresholds set"
+        _lmt=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null)
+        if [ -n "$_lmt" ] && [ "$_lmt" -ge 700000 ] 2>/dev/null; then
+            _lt="6144:0 8192:100 10240:200 12288:300 20480:900 24576:906"
+        else
+            _lt="2048:0 3072:100 4096:200 8192:300 14336:900 16384:906"
+        fi
+        "$VD/bin/vdlmk" "$_s" $_lt >>"$LOG" 2>&1 \
+            && t "lmk: lmkd thresholds set ($_lt)"
     fi
 }
 
@@ -72,27 +80,17 @@ heap_fix() {
     _hm=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null)
     set -- $(heap_values); _hg=$1; _hs=$2
     if [ -n "$_hm" ] && [ "$_hm" -ge 750000 ] 2>/dev/null; then
-        # High-RAM (1 GB+) Kindles (Colorsoft / PW6 / PW7 / Scribe): generous heap & HWUI cache for 32bpp CFA covers
-        _bp_set "$_f" dalvik.vm.heapstartsize "${HEAP_START:-16m}"
+        # High-RAM (1 GB+) Kindles (Colorsoft / PW6 / PW7 / Scribe): match upstream pw6 (full RAM mode, generous heap & HWUI)
         _bp_set "$_f" dalvik.vm.heapgrowthlimit "$_hg"
         _bp_set "$_f" dalvik.vm.heapsize "$_hs"
-        _bp_set "$_f" dalvik.vm.heapminfree 2m
-        _bp_set "$_f" dalvik.vm.heapmaxfree 8m
-        _bp_set "$_f" dalvik.vm.heaptargetutilization 0.75
         _bp_set "$_f" ro.config.low_ram false
         _bp_set "$_f" ro.config.max_starting_bg "${MAX_STARTING_BG:-2}"
         _bp_set "$_f" ro.sys.fw.bg_apps_limit 2
-        _bp_set "$_f" dalvik.vm.dex2oat-threads 2
-        _bp_set "$_f" dalvik.vm.image-dex2oat-threads 2
-        _bp_set "$_f" dalvik.vm.jitmaxsize 16m
-        _bp_set "$_f" ro.hwui.texture_cache_size 32
+        _bp_set "$_f" dalvik.vm.jitmaxsize 8m
+        _bp_set "$_f" ro.hwui.texture_cache_size 24
         _bp_set "$_f" ro.hwui.layer_cache_size 16
-        _bp_set "$_f" ro.hwui.path_cache_size 8
-        _bp_set "$_f" ro.hwui.shape_cache_size 4
-        _bp_set "$_f" ro.hwui.gradient_cache_size 1
-        _bp_set "$_f" ro.hwui.drop_shadow_cache_size 2
-        _bp_set "$_f" ro.hwui.r_buffer_cache_size 4
-        _hdesc="1GB high-ram 16m/$_hg/$_hs + HWUI(32m)"
+        _bp_set "$_f" ro.hwui.r_buffer_cache_size 2
+        _hdesc="1GB high-ram $_hg/$_hs + HWUI(24m)"
     else
         # 512 MB / 256 MB Kindles (KV / PW3 / PW4 / KPW5 / KT6): ultra-slim heap & HWUI caches
         _bp_set "$_f" dalvik.vm.heapstartsize "${HEAP_START:-6m}"
@@ -169,6 +167,12 @@ vm_tune_restore() {
 }
 
 swapfile_on() {
+    _hm=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null)
+    if [ -n "$_hm" ] && [ "$_hm" -ge 750000 ] 2>/dev/null; then
+        # 1 GB+ Kindles (Colorsoft / PW6): use fast in-RAM zram0 only; skip FUSE-backed loop swapfile to avoid iowait thrashing
+        rm -f "$SYS/vdswap.img" 2>/dev/null || true
+        return 0
+    fi
     _n=${SWAPFILE_MB:-128}
     case "$_n" in ''|0|*[!0-9]*) return 0 ;; esac
     [ "$_n" -gt 256 ] && _n=256
@@ -192,6 +196,40 @@ swapfile_off() {
     grep -q "^$_sf " /proc/swaps 2>/dev/null && swapoff "$_sf" 2>/dev/null || true
 }
 
+zram_algo_lz4() {
+    [ -w "$1/comp_algorithm" ] || return 0
+    for _za in lz4 lzo; do
+        grep -qw "$_za" "$1/comp_algorithm" 2>/dev/null && { echo "$_za" > "$1/comp_algorithm" 2>/dev/null; break; }
+    done
+}
+
+# Hot-add /dev/zram1 on >=700MB Kindles (Colorsoft/PW6) when Kindle OS already occupies tiny 128MB zram0
+zram_extra() {
+    _ze_want=${1:-512}
+    _ze_mt=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null)
+    [ -n "$_ze_mt" ] && [ "$_ze_mt" -ge 700000 ] 2>/dev/null || return 0
+    [ "$_ze_want" -gt 0 ] 2>/dev/null || return 0
+    [ -w /sys/class/zram-control/hot_add ] || return 0
+    grep -q '^/dev/zram0 ' /proc/swaps 2>/dev/null || return 0
+    awk '$1 ~ /^\/dev\/zram[1-9][0-9]*$/ { f = 1 } END { exit !f }' /proc/swaps 2>/dev/null && return 0
+    _ze_have=$(awk '$1 == "/dev/zram0" { print int($3 / 1024) }' /proc/swaps 2>/dev/null)
+    _ze_need=$((_ze_want - ${_ze_have:-0}))
+    [ "$_ze_need" -ge 64 ] 2>/dev/null || return 0
+    _ze_n=$(cat /sys/class/zram-control/hot_add 2>/dev/null)
+    case "$_ze_n" in ''|*[!0-9]*) t "zram: hot_add failed"; return 0 ;; esac
+    _ze_b=/sys/block/zram$_ze_n
+    _ze_d=$(cat "$_ze_b/dev" 2>/dev/null)
+    [ -e "/dev/zram$_ze_n" ] || { [ -n "$_ze_d" ] && mknod "/dev/zram$_ze_n" b "${_ze_d%%:*}" "${_ze_d#*:}" 2>/dev/null; }
+    zram_algo_lz4 "$_ze_b"
+    if echo "${_ze_need}M" > "$_ze_b/disksize" && mkswap "/dev/zram$_ze_n" >/dev/null 2>&1 && swapon_prio 100 "/dev/zram$_ze_n"; then
+        t "zram: zram0 busy at ${_ze_have}MB, added zram${_ze_n} ${_ze_need}MB (prio 100, total ${_ze_want}MB)"
+    else
+        echo 1 > "$_ze_b/reset" 2>/dev/null || true
+        echo "$_ze_n" > /sys/class/zram-control/hot_remove 2>/dev/null || true
+        t "zram: could not add zram${_ze_n}"
+    fi
+}
+
 zram_on() {
     overcommit_on
     heap_fix
@@ -199,21 +237,32 @@ zram_on() {
     tune_apply
     lmk_kernel_tune
     _Z=/sys/block/zram0
-    _zm=${ZRAM_MB:-256}
+    _zhm=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null)
+    if [ -n "$_zhm" ] && [ "$_zhm" -ge 700000 ] 2>/dev/null; then
+        _zm=${ZRAM_MB:-512}
+        [ "$_zm" -gt 512 ] 2>/dev/null && _zm=512
+    else
+        _zm=${ZRAM_MB:-256}
+        [ "$_zm" -gt 256 ] 2>/dev/null && _zm=256
+    fi
     if [ -e "$_Z/disksize" ] && [ "$_zm" -gt 0 ] 2>/dev/null; then
-        [ "$_zm" -gt 256 ] && _zm=256
         if ! grep -q '^/dev/zram0 ' /proc/swaps; then
             [ "$(cat "$_Z/disksize")" != 0 ] && echo 1 > "$_Z/reset" 2>/dev/null
             if [ "$(cat "$_Z/disksize")" = 0 ]; then
-                for _a in lz4 lzo; do
-                    [ -w "$_Z/comp_algorithm" ] && grep -qw "$_a" "$_Z/comp_algorithm" 2>/dev/null && { echo "$_a" > "$_Z/comp_algorithm" 2>/dev/null; break; }
-                done
+                zram_algo_lz4 "$_Z"
                 echo $((_zm * 1048576)) > "$_Z/disksize" && mkswap /dev/zram0 >/dev/null 2>&1 && swapon_prio 100 /dev/zram0
             fi
         fi
         [ -f "$W/zram.state" ] || cat /proc/sys/vm/swappiness > "$W/zram.state" 2>/dev/null
-        echo "${VM_SWAPPINESS:-100}" > /proc/sys/vm/swappiness 2>/dev/null
-        t "zram: ${_zm}MB active (prio 100)"
+        if [ -n "$_zhm" ] && [ "$_zhm" -ge 700000 ] 2>/dev/null; then
+            _zsw=40
+        else
+            _zsw=${VM_SWAPPINESS:-100}
+        fi
+        echo "$_zsw" > /proc/sys/vm/swappiness 2>/dev/null
+        zram_extra "$_zm"
+        _ztot=$(awk '$1 ~ /^\/dev\/zram/ { s += $3 } END { print int(s / 1024) }' /proc/swaps 2>/dev/null)
+        t "zram: ${_ztot:-$_zm}MB active (swappiness=$_zsw)"
     fi
     swapfile_on
 }
@@ -316,9 +365,53 @@ readahead_restore() {
     rm -f "$W/readahead.saved"
 }
 
-# Gentle page-cache deduplication for Linux 3.0.35 (every 10s instead of 3s to reduce CPU wakeups)
+# Loop Direct I/O (Linux >= 4.4): eliminates double/triple page-caching of /mnt/base-us, kinadriod-sys.img & system.sqsh.
+# Gracefully no-ops on Linux 3.0.35 / 4.1.15 (KV/PW4), where dedup_start handles cache deduplication.
+loopdio_set() { # loopN 0|1
+    _ldf=/sys/block/$1/loop/dio
+    [ -r "$_ldf" ] || return 1
+    [ "$(cat "$_ldf" 2>/dev/null)" = "$2" ] && return 0
+    "$VD/bin/vdloopdio" "$(loop_dev "$1")" "$2" 2>>"$LOG"
+}
+loopdio_on() {
+    [ "${LOOP_DIO:-1}" = 1 ] && [ -x "$VD/bin/vdloopdio" ] || return 0
+    _ld_d=$(awk '$2 == "/mnt/base-us" {print $1}' /proc/mounts | tail -1)
+    _ld_n=$(echo "${_ld_d##*/}" | sed 's/^loop//')
+    case "$_ld_d" in /dev/loop*)
+        if [ -n "$_ld_n" ] && [ "$(cat "/sys/block/loop$_ld_n/loop/dio" 2>/dev/null)" = 0 ] && loopdio_set "loop$_ld_n" 1; then
+            echo "loop$_ld_n" > "$W/loopdio.base"
+            t "loop dio: /mnt/base-us (loop$_ld_n) direct"
+        fi ;;
+    esac
+    for _ld_l in $(img_loops); do
+        loopdio_set "$_ld_l" 1 && t "loop dio: system image ($_ld_l) direct"
+    done
+    for _ld_bf in /sys/block/loop*/loop/backing_file; do
+        [ -r "$_ld_bf" ] || continue
+        case "$(cat "$_ld_bf" 2>/dev/null)" in
+            *system.sqsh*)
+                _ld_sl=${_ld_bf#/sys/block/}; _ld_sl=${_ld_sl%/loop/backing_file}
+                loopdio_set "$_ld_sl" 1 && t "loop dio: system.sqsh ($_ld_sl) direct" || true ;;
+        esac
+    done
+    return 0
+}
+loopdio_restore() {
+    [ -f "$W/loopdio.base" ] || return 0
+    _ld_l=$(cat "$W/loopdio.base" 2>/dev/null); rm -f "$W/loopdio.base"
+    [ -n "$_ld_l" ] && [ -x "$VD/bin/vdloopdio" ] && loopdio_set "$_ld_l" 0 && t "loop dio: /mnt/base-us ($_ld_l) back to buffered"
+    return 0
+}
+
+# Gentle page-cache deduplication for Linux 3.0.35 / 4.1.15 (auto-skipped when LOOP_SET_DIRECT_IO is active)
 dedup_start() {
     [ "${CACHE_DEDUP:-1}" = 1 ] && [ -x "$VD/bin/vdloopdio" ] && [ -f "$SYSTEM_IMG" ] || return 0
+    _dd_dio=1; _dd_any=0
+    for _dd_l in $(img_loops); do
+        _dd_any=1
+        [ "$(cat "/sys/block/$_dd_l/loop/dio" 2>/dev/null)" = 1 ] || { _dd_dio=0; break; }
+    done
+    [ "$_dd_any" = 1 ] && [ "$_dd_dio" = 1 ] && return 0
     alive "$W/dedup.pid" && return 0
     _d=$(awk '$2 == "/mnt/base-us" {print $1}' /proc/mounts | tail -1)
     _n=$(echo "${_d##*/}" | sed 's/^loop//')
@@ -426,12 +519,21 @@ proc_limit_apply() {
     t "am: background process limit=$_pl"
 }
 
-# Pure /proc protection for active foreground app (zero JVM overhead)
+# Pure /proc protection for active foreground app (zero JVM overhead; uses pkg_pids for procps compatibility)
 app_protect() {
     _pkg=${1:-${ACTIVE_APP:-$APP_1}}
-    [ -n "$_pkg" ] || return 0
-    for _pid in $(pidof "$_pkg" 2>/dev/null); do
-        [ -w "/proc/$_pid/oom_score_adj" ] && echo -500 > "/proc/$_pid/oom_score_adj" 2>/dev/null || true
-        renice -n -5 -p "$_pid" >/dev/null 2>&1 || renice -5 "$_pid" >/dev/null 2>&1 || true
-    done
+    if [ -n "$_pkg" ]; then
+        for _pid in $(pkg_pids "$_pkg" 2>/dev/null); do
+            [ -w "/proc/$_pid/oom_score_adj" ] && echo -500 > "/proc/$_pid/oom_score_adj" 2>/dev/null || true
+            renice -n -5 -p "$_pid" >/dev/null 2>&1 || renice -5 "$_pid" >/dev/null 2>&1 || true
+        done
+    fi
+    # On 1 GB+ Kindles, keep MiniStub resident (0% idle CPU) so top-swipe panel opens in ~0.15s via inotify
+    _ap_hm=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null)
+    if [ -n "$_ap_hm" ] && [ "$_ap_hm" -ge 750000 ] 2>/dev/null; then
+        for _mpid in $(pkg_pids com.veradroid.mini 2>/dev/null); do
+            [ -w "/proc/$_mpid/oom_score_adj" ] && echo -300 > "/proc/$_mpid/oom_score_adj" 2>/dev/null || true
+            renice -n -5 -p "$_mpid" >/dev/null 2>&1 || renice -5 "$_mpid" >/dev/null 2>&1 || true
+        done
+    fi
 }

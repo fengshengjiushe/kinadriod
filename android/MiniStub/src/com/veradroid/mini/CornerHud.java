@@ -51,6 +51,7 @@ final class CornerHud {
         if (ctx == null) return;
         appCtx = ctx.getApplicationContext();
         ensurePanelObserver();
+        QuickPanelOverlay.prewarm(appCtx);
         Map<String, String> set = KfbBridge.readSettings();
         enabled = !"0".equals(set.get("HUD_CORNER"));
         readInitialBattery();
@@ -96,11 +97,15 @@ final class CornerHud {
         if (!token.isEmpty()) {
             writeAck(token);
         }
+        // Zero-latency direct WindowManager overlay (<30ms, zero ActivityManager / WeRead pause / screenshot!)
+        if (QuickPanelOverlay.toggle(appCtx)) {
+            return;
+        }
         try {
             Intent i = new Intent(appCtx, MiniPanelActivity.class);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                    | Intent.FLAG_ACTIVITY_MULTIPLE_TASK
-                    | Intent.FLAG_ACTIVITY_NEW_DOCUMENT
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
                     | Intent.FLAG_ACTIVITY_NO_ANIMATION);
             appCtx.startActivity(i);
         } catch (Throwable ignored) {}
