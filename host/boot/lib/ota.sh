@@ -4,6 +4,7 @@
 # and preserves all user APKs, fonts, wallpapers, settings, and system image.
 
 OTA_REPO="fengshengjiushe/kinadriod"
+OTA_GITEE_RAW="https://gitee.com/Heather_joyful/kinadriod/raw/main"
 OTA_MANIFEST_RAW="https://raw.githubusercontent.com/${OTA_REPO}/main/ota.json"
 
 ota_state_set() {
@@ -80,16 +81,16 @@ ota_fetch_manifest() {
     _urls=""
     [ -n "${OTA_MANIFEST_URL:-}" ] && _urls="$OTA_MANIFEST_URL"
     _urls="$_urls
+${OTA_GITEE_RAW}/ota.json
+$OTA_MANIFEST_RAW
 https://fastly.jsdelivr.net/gh/${OTA_REPO}@main/ota.json
 https://cdn.jsdelivr.net/gh/${OTA_REPO}@main/ota.json
 https://ghfast.top/$OTA_MANIFEST_RAW
-https://gh-proxy.org/$OTA_MANIFEST_RAW
-https://ghproxy.net/$OTA_MANIFEST_RAW
-$OTA_MANIFEST_RAW"
+https://gh-proxy.org/$OTA_MANIFEST_RAW"
     for _url in $_urls; do
         [ -n "$_url" ] || continue
         if ota_http_get "$_url" "$_dst" 5 10; then
-            if grep -q '"version"' "$_dst" 2>/dev/null && grep -q '"ota_url"' "$_dst" 2>/dev/null; then
+            if grep -q '"version"' "$_dst" 2>/dev/null && grep -q '"ota_url' "$_dst" 2>/dev/null; then
                 t "ota: fetched manifest from $_url"
                 return 0
             fi
@@ -156,9 +157,10 @@ ota_apply() {
         fi
     fi
     _latest=$(ota_json_str version "$_mj")
+    _cn_url=$(ota_json_str ota_url_cn "$_mj")
     _base_url=$(ota_json_str ota_url "$_mj")
     _want_sha=$(ota_json_str ota_sha256 "$_mj" | tr -cd '0-9a-fA-F' | tr 'A-Z' 'a-z')
-    if [ -z "$_latest" ] || [ -z "$_base_url" ]; then
+    if [ -z "$_latest" ] || { [ -z "$_cn_url" ] && [ -z "$_base_url" ]; }; then
         ota_state_set "nonce=$_nonce" "state=error" "cur=$_cur" "msg=缺少更新包地址"
         rm -f "$W/ota.busy"
         return 1
@@ -168,11 +170,17 @@ ota_apply() {
     mkdir -p "$VD/tmp" 2>/dev/null || true
     _pkg="$VD/tmp/ota-${_latest}.tar.gz"
     _dl_ok=0
-    for _u in \
-        "https://ghfast.top/$_base_url" \
-        "https://gh-proxy.org/$_base_url" \
-        "https://ghproxy.net/$_base_url" \
-        "$_base_url"; do
+    _dl_urls=""
+    [ -n "$_cn_url" ] && _dl_urls="$_cn_url"
+    if [ -n "$_base_url" ]; then
+        _dl_urls="$_dl_urls
+$_base_url
+https://ghfast.top/$_base_url
+https://gh-proxy.org/$_base_url
+https://ghproxy.net/$_base_url"
+    fi
+    for _u in $_dl_urls; do
+        [ -n "$_u" ] || continue
         t "ota: downloading $_u"
         if ota_http_get "$_u" "$_pkg" 6 35; then
             if gzip -t "$_pkg" >/dev/null 2>&1; then
