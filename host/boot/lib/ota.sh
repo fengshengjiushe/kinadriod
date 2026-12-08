@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # On-demand Online OTA Updater for kinadriod (0% idle CPU/battery — runs ONLY when user taps Update).
-# Uses GitHub raw/releases + China-friendly mirror fallbacks, mandatory gzip + SHA-256 + sh -n verification,
+# Fast multi-mirror fallback (China-friendly mirrors + GitHub direct), mandatory gzip + SHA-256 + sh -n verification,
 # and preserves all user APKs, fonts, wallpapers, settings, and system image.
 
 OTA_REPO="fengshengjiushe/kinadriod"
@@ -40,18 +40,30 @@ ota_ver_gt() {
     }'
 }
 
-# Fetch URL $1 into file $2 with strict timeout; falls back to -k for legacy Kindle 5.13 CA bundles
+# Fast single-attempt HTTPS fetch: only retries with -k on SSL/CA cert error (legacy Kindle 5.13),
+# NEVER wastes 40s retrying curl -k + wget after a TCP timeout or HTTP 404!
 ota_http_get() {
-    _u=$1; _dst=$2; _max=${3:-25}
+    _u=$1; _dst=$2; _ct=${3:-5}; _max=${4:-12}
     rm -f "$_dst" 2>/dev/null || true
     if command -v curl >/dev/null 2>&1; then
-        curl -fsSL --connect-timeout 8 --max-time "$_max" -o "$_dst" "$_u" >/dev/null 2>&1 && [ -s "$_dst" ] && return 0
-        # Legacy Kindle firmware (5.12/5.13) has expired CA certs; fallback to -k (payload is SHA-256 verified!)
-        curl -kfsSL --connect-timeout 8 --max-time "$_max" -o "$_dst" "$_u" >/dev/null 2>&1 && [ -s "$_dst" ] && return 0
+        curl -fsSL --connect-timeout "$_ct" --max-time "$_max" -o "$_dst" "$_u" >/dev/null 2>&1
+        _rc=$?
+        [ "$_rc" = 0 ] && [ -s "$_dst" ] && return 0
+        # Only retry with -k when TLS/cert verification failed (51/58/60/77/35)
+        case "$_rc" in
+            35|51|58|60|77)
+                rm -f "$_dst" 2>/dev/null || true
+                curl -kfsSL --connect-timeout "$_ct" --max-time "$_max" -o "$_dst" "$_u" >/dev/null 2>&1
+                _rc=$?
+                [ "$_rc" = 0 ] && [ -s "$_dst" ] && return 0 ;;
+        esac
+        t "ota: curl rc=$_rc url=$_u"
+        rm -f "$_dst" 2>/dev/null || true
+        return 1
     fi
     if command -v wget >/dev/null 2>&1; then
-        wget -q -T 15 -O "$_dst" "$_u" >/dev/null 2>&1 && [ -s "$_dst" ] && return 0
-        wget --no-check-certificate -q -T 15 -O "$_dst" "$_u" >/dev/null 2>&1 && [ -s "$_dst" ] && return 0
+        wget --no-check-certificate -q -T "$_max" -O "$_dst" "$_u" >/dev/null 2>&1 && [ -s "$_dst" ] && return 0
+        wget -q -T "$_max" -O "$_dst" "$_u" >/dev/null 2>&1 && [ -s "$_dst" ] && return 0
     fi
     rm -f "$_dst" 2>/dev/null || true
     return 1
@@ -65,12 +77,18 @@ ota_json_str() {
 
 ota_fetch_manifest() {
     _dst=$1
-    for _url in \
-        "$OTA_MANIFEST_RAW" \
-        "https://gh-proxy.com/$OTA_MANIFEST_RAW" \
-        "https://ghfast.top/$OTA_MANIFEST_RAW" \
-        "https://cdn.jsdelivr.net/gh/${OTA_REPO}@main/ota.json"; do
-        if ota_http_get "$_url" "$_dst" 15; then
+    _urls=""
+    [ -n "${OTA_MANIFEST_URL:-}" ] && _urls="$OTA_MANIFEST_URL"
+    _urls="$_urls
+https://fastly.jsdelivr.net/gh/${OTA_REPO}@main/ota.json
+https://cdn.jsdelivr.net/gh/${OTA_REPO}@main/ota.json
+https://ghfast.top/$OTA_MANIFEST_RAW
+https://gh-proxy.org/$OTA_MANIFEST_RAW
+https://ghproxy.net/$OTA_MANIFEST_RAW
+$OTA_MANIFEST_RAW"
+    for _url in $_urls; do
+        [ -n "$_url" ] || continue
+        if ota_http_get "$_url" "$_dst" 5 10; then
             if grep -q '"version"' "$_dst" 2>/dev/null && grep -q '"ota_url"' "$_dst" 2>/dev/null; then
                 t "ota: fetched manifest from $_url"
                 return 0
@@ -94,7 +112,7 @@ ota_check() {
     ota_state_set "nonce=$_nonce" "state=checking" "cur=$_cur" "msg=正在连接服务器检查最新版本..."
     _mj="$W/ota.json"
     if ! ota_fetch_manifest "$_mj"; then
-        ota_state_set "nonce=$_nonce" "state=error" "cur=$_cur" "msg=无法连接更新服务器，请检查 Wi-Fi 网络后重试"
+        ota_state_set "nonce=$_nonce" "state=error" "cur=$_cur" "msg=无法连接更新服务器（或仓库尚未发布 ota.json），请检查网络后重试"
         rm -f "$W/ota.busy"
         return 1
     fi
@@ -151,12 +169,12 @@ ota_apply() {
     _pkg="$VD/tmp/ota-${_latest}.tar.gz"
     _dl_ok=0
     for _u in \
-        "$_base_url" \
-        "https://gh-proxy.com/$_base_url" \
         "https://ghfast.top/$_base_url" \
-        "https://mirror.ghproxy.com/$_base_url"; do
+        "https://gh-proxy.org/$_base_url" \
+        "https://ghproxy.net/$_base_url" \
+        "$_base_url"; do
         t "ota: downloading $_u"
-        if ota_http_get "$_u" "$_pkg" 60; then
+        if ota_http_get "$_u" "$_pkg" 6 35; then
             if gzip -t "$_pkg" >/dev/null 2>&1; then
                 _dl_ok=1
                 break
@@ -200,7 +218,6 @@ ota_apply() {
         rm -rf "$_stage" "$_pkg" "$W/ota.busy" 2>/dev/null || true
         return 1
     fi
-    # Verify shell syntax of updated boot scripts before touching live install
     for _shf in "$_stage/kinadriod/boot"/*.sh "$_stage/kinadriod/boot/lib"/*.sh; do
         [ -f "$_shf" ] || continue
         if ! sh -n "$_shf" >/dev/null 2>&1; then
@@ -212,7 +229,6 @@ ota_apply() {
     done
 
     ota_state_set "nonce=$_nonce" "state=applying" "cur=$_cur" "latest=$_latest" "msg=正在无损更新 kinadriod v$_latest..."
-    # Preserve user custom mini-config.conf if modified, copy updated boot/models/entries/apps/kual
     for _sub in boot models entries; do
         if [ -d "$_stage/kinadriod/$_sub" ]; then
             cp -rf "$_stage/kinadriod/$_sub/." "$VD/$_sub/" 2>/dev/null || true
