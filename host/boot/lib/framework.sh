@@ -150,6 +150,10 @@ framework_start() {
     if grep -qx mtp "$FWD/stopped" 2>/dev/null; then
         rm -f /var/run/upstart/mtp.restarts /var/local/upstart/mtp.restarts 2>/dev/null
         start mtp >/dev/null 2>&1
+        _mi=0; while [ $_mi -lt 15 ]; do
+            lipc-get-prop com.lab126.mtp isMtpStarted >/dev/null 2>&1; [ $? = 3 ] || break
+            usleep 200000; _mi=$((_mi + 1))
+        done
     fi
     killall -CONT volumd 2>/dev/null
     if grep -qx pillow "$FWD/stopped" 2>/dev/null; then
@@ -194,8 +198,10 @@ framework_start() {
         fi
         fw_chroot_dedupe
     else
-        for _s in $_svc; do vd_timeout 10 start "$_s" >/dev/null 2>&1 || true; done
+        for _s in $_svc; do vd_timeout 15 start "$_s" >/dev/null 2>&1 || true; done
     fi
+    launcher_ensure 2>/dev/null || true
+    sleep 1
     if [ -f /etc/upstart/kppmainapp.conf ]; then
         lipc-set-prop com.lab126.appmgrd start "app://com.lab126.KPPMainApp?view=KPP_HOME" 2>/dev/null
     else
@@ -203,6 +209,7 @@ framework_start() {
     fi
     [ -f "$FWD/core_pattern" ] && cat "$FWD/core_pattern" > /proc/sys/kernel/core_pattern 2>/dev/null
     rm -rf "$FWD"
-    launcher_ensure 2>/dev/null || true
+    # Trigger delayed bookshelf rescan so KPPMainApp never hides kinadriod.sh after returning to Kindle
+    ( cd / && setsid sh -c 'sleep 3; lipc-set-prop com.lab126.scanner doFullScan 1 >/dev/null 2>&1 || true' </dev/null >/dev/null 2>&1 & )
     t "fw: kindle ui resumed"
 }

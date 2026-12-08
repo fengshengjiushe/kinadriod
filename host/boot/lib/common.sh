@@ -181,6 +181,7 @@ wifi_set() {
     if [ "$1" = 0 ]; then
         # True hardware Wi-Fi power-off (Kindle Airplane Mode); 15s timeout avoids cmd->volumd 10s stall abort!
         vd_timeout 15 lipc-set-prop -i com.lab126.cmd wirelessEnable 0 >/dev/null 2>&1 || true
+        vd_timeout 8 lipc-set-prop -i com.lab126.wifid enable 0 >/dev/null 2>&1 || true
         sleep 1
         # Belt-and-suspenders: if wlan0 is still UP while cmd finishes, bring interface down immediately
         if [ -d /sys/class/net/wlan0 ]; then
@@ -192,10 +193,10 @@ wifi_set() {
             _wn=$(wifi_dis wan)
             echo "{ wan = (${_wn:-0}), wifi = (0) }" | vd_timeout 15 lipc-hash-prop com.lab126.cmd disableInterfaces >/dev/null 2>&1 || true
         fi
+        # Re-enable both wifid (5.18+ Colorsoft/PW6) and wirelessEnable (all Kindles) so Airplane Mode truly turns off
+        vd_timeout 8 lipc-set-prop -i com.lab126.wifid enable 1 >/dev/null 2>&1 || true
         vd_timeout 15 lipc-set-prop -i com.lab126.cmd wirelessEnable 1 >/dev/null 2>&1 || true
-        if [ -d /sys/class/net/wlan0 ]; then
-            ip link set wlan0 up >/dev/null 2>&1 || ifconfig wlan0 up >/dev/null 2>&1 || true
-        fi
+        vd_timeout 8 lipc-set-prop -s com.lab126.wifid ensureConnection "" >/dev/null 2>&1 || true
     fi
 }
 wifi_restore_iface() {

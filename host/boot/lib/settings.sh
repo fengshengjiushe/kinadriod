@@ -10,7 +10,7 @@ settings_defaults() {
     PANEL_COMPONENT=com.veradroid.mini/.MiniPanelActivity
 
     RETURN_MODE=off
-    KINDLE_UI=stop
+    KINDLE_UI=auto
     STOP_PILLOW=1
     LOWMEM=auto
     ZRAM_MB=256
@@ -222,20 +222,22 @@ smooth_apply() {
 
 settings_load() {
     settings_defaults
+    [ -f "$VD/boot/mini-config.conf" ] && . "$VD/boot/mini-config.conf"
     MODEL_SUB=$(model_sub)
     case "$(uname -r 2>/dev/null)" in
         3.*|4.1.*)
             [ -f "$VD/models/old-base.conf" ] && . "$VD/models/old-base.conf" ;;
         4.9.*|5.*|6.*)
-            # Modern k49/pw6/Colorsoft: disable legacy 1-page framebuffer lock & run smooth 30Hz pipeline
+            # Modern k49/pw6/Colorsoft: disable legacy 1-page framebuffer lock, run smooth 30Hz & fast UI return
             KFB_ONEPAGE=0
             KFB_HZ=30
             KFB_FLASH=0
             KFB_DITHER=3
-            KFB_FASTIO=1 ;;
+            KFB_FASTIO=1
+            IDLE_FREEZE_S=25
+            KINDLE_UI=auto ;;
     esac
     [ -n "$MODEL_SUB" ] && [ -f "$VD/models/$MODEL_SUB.conf" ] && . "$VD/models/$MODEL_SUB.conf"
-    [ -f "$VD/boot/mini-config.conf" ] && . "$VD/boot/mini-config.conf"
     [ -f "$SYS/settings.conf" ] && . "$SYS/settings.conf"
     # Keep SINGLE_APP synchronized with ACTIVE_APP (or APP_1) for MiniStub compatibility
     [ -z "$ACTIVE_APP" ] && ACTIVE_APP=${APP_1:-$SINGLE_APP}

@@ -158,6 +158,26 @@ ota_check() {
         rm -f "$W/ota.busy"
         return 1
     fi
+    # Verify wlan0 actually acquired an IPv4 address (handles Kindle Airplane Mode / DHCP delay)
+    _ip_ok=0
+    _iw=0
+    while [ $_iw -lt 4 ]; do
+        if ip -4 addr show dev wlan0 2>/dev/null | grep -q 'inet '; then
+            _ip_ok=1; break
+        fi
+        [ $_iw -eq 0 ] && {
+            ota_state_set "nonce=$_nonce" "state=checking" "cur=$_cur" "msg=正在等待 Wi-Fi 获取 IP 地址..."
+            vd_timeout 5 lipc-set-prop -i com.lab126.wifid enable 1 >/dev/null 2>&1 || true
+            vd_timeout 5 lipc-set-prop -i com.lab126.cmd wirelessEnable 1 >/dev/null 2>&1 || true
+        }
+        sleep 1; _iw=$((_iw + 1))
+    done
+    if [ "$_ip_ok" != 1 ]; then
+        ota_log "no IPv4 on wlan0 (likely Kindle Airplane Mode / disconnected)"
+        ota_state_set "nonce=$_nonce" "state=error" "cur=$_cur" "msg=Wi-Fi 尚未连上路由器（未获取 IP），请先在 Kindle 顶部关闭飞行模式并连上 Wi-Fi"
+        rm -f "$W/ota.busy"
+        return 1
+    fi
     ota_state_set "nonce=$_nonce" "state=checking" "cur=$_cur" "msg=正在连接服务器检查最新版本..."
     _mj="$W/ota.json"
     if ! ota_fetch_manifest "$_mj"; then

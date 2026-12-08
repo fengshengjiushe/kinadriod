@@ -2,6 +2,6 @@
   "version": "1.2.2",
   "ota_url_cn": "https://gitee.com/Heather_joyful/kinadriod/raw/main/ota/kinadriod-ota.tar.gz",
   "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.2/kinadriod-v1.2.2-ota.tar.gz",
-  "ota_sha256": "25b408a921ea18b755600135e0950f102b56935957c3743f184755ee29f7393d",
+  "ota_sha256": "f48c1d09c97c9976e6f70a390b029547052b75b21675988be69fe072b04b1d25",
   "notes": "新增桌面一键在线更新（多镜像+SHA-256校验，零后台耗电）；新增新装APK加速锁；深度修复Colorsoft/PW6/k49卡顿与残影（禁用ONEPAGE、启用v0.4智能防残影管线与1GB大堆/HWUI缓存）"
 }
