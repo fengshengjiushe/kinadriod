@@ -34,6 +34,8 @@ status_write() {
         echo "diskfree_mb=${_disk:-0}"
         echo "turbo=1"
         echo "minibuild=ultra-2app"
+        _kv=$(tr -d ' \r\n' < "$VD/version" 2>/dev/null || true)
+        echo "version=${_kv:-1.2.2}"
         echo "model=${MODEL_SUB:-kv}"
         echo "app1=${APP_1:-}"
         echo "app2=${APP_2:-}"

@@ -1,9 +1,11 @@
 package com.veradroid.mini;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Color;
@@ -16,6 +18,8 @@ import android.os.UserManager;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.BufferedReader;
@@ -149,9 +153,23 @@ public class KioskActivity extends Activity {
         leftBox.addView(txtMeta);
         header.addView(leftBox, leftLp);
 
+        TextView btnUpdate = FlatUi.makeBtn(this, "更新", false);
+        FlatUi.attachPressInvert(this, btnUpdate);
+        btnUpdate.setPadding(FlatUi.dp(this, 12), FlatUi.dp(this, 8), FlatUi.dp(this, 12), FlatUi.dp(this, 8));
+        btnUpdate.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startOnlineUpdateFlow();
+            }
+        });
+        header.addView(btnUpdate);
+
         TextView btnPanel = FlatUi.makeBtn(this, "控制面板", false);
         FlatUi.attachPressInvert(this, btnPanel);
-        btnPanel.setPadding(FlatUi.dp(this, 14), FlatUi.dp(this, 8), FlatUi.dp(this, 14), FlatUi.dp(this, 8));
+        btnPanel.setPadding(FlatUi.dp(this, 12), FlatUi.dp(this, 8), FlatUi.dp(this, 12), FlatUi.dp(this, 8));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        plp.leftMargin = FlatUi.dp(this, 8);
         btnPanel.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -161,11 +179,11 @@ public class KioskActivity extends Activity {
                 overridePendingTransition(0, 0);
             }
         });
-        header.addView(btnPanel);
+        header.addView(btnPanel, plp);
 
         TextView btnKindle = FlatUi.makeBtn(this, "返回 Kindle", false);
         FlatUi.attachPressInvert(this, btnKindle);
-        btnKindle.setPadding(FlatUi.dp(this, 14), FlatUi.dp(this, 8), FlatUi.dp(this, 14), FlatUi.dp(this, 8));
+        btnKindle.setPadding(FlatUi.dp(this, 12), FlatUi.dp(this, 8), FlatUi.dp(this, 12), FlatUi.dp(this, 8));
         LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         klp.leftMargin = FlatUi.dp(this, 8);
@@ -528,6 +546,169 @@ public class KioskActivity extends Activity {
 
         // Last resort: let host launch via monkey
         KfbBridge.sendCmd("launch " + pkg);
+    }
+
+    private void startOnlineUpdateFlow() {
+        Map<String, String> st = KfbBridge.readStatus(this);
+        wifiOn = "1".equals(st.get("wifi"));
+        updateBottomButtons();
+        if (!wifiOn) {
+            FlatUi.showFlatConfirmDialog(this, "检查在线更新",
+                    "当前 Wi-Fi 已关闭，请先点底部「Wi-Fi 关」开启网络后再检查更新。",
+                    "知道了", null, null);
+            return;
+        }
+        showOtaDialog(st.get("version"));
+    }
+
+    private void showOtaDialog(final String curVerHint) {
+        final Dialog dlg = new Dialog(this);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setCanceledOnTouchOutside(false);
+
+        int pad = FlatUi.dp(this, 18);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.WHITE);
+        bg.setStroke(FlatUi.dp(this, 2), Color.BLACK);
+        box.setBackground(bg);
+        box.setPadding(pad, pad, pad, pad);
+
+        final TextView tvTitle = new TextView(this);
+        tvTitle.setText("在线更新" + (curVerHint != null && !curVerHint.isEmpty() ? "  (当前 v" + curVerHint + ")" : ""));
+        tvTitle.setTextColor(Color.BLACK);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        tvTitle.getPaint().setFakeBoldText(true);
+        box.addView(tvTitle);
+        box.addView(FlatUi.makeDivider(this, 10));
+
+        final TextView tvMsg = new TextView(this);
+        tvMsg.setText("正在连接服务器检查最新版本，请稍候...");
+        tvMsg.setTextColor(Color.BLACK);
+        tvMsg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tvMsg.setLineSpacing(FlatUi.dp(this, 4), 1.0f);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        mlp.bottomMargin = FlatUi.dp(this, 16);
+        box.addView(tvMsg, mlp);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView btnClose = FlatUi.makeBtn(this, "关闭", false);
+        final TextView btnAct = FlatUi.makeBtn(this, "立即更新", true);
+        btnAct.setVisibility(View.GONE);
+        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+        LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+        b2.leftMargin = FlatUi.dp(this, 10);
+        btnRow.addView(btnClose, b1);
+        btnRow.addView(btnAct, b2);
+        box.addView(btnRow);
+
+        dlg.setContentView(box);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawableResource(android.R.color.transparent);
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.width = (int) (getResources().getDisplayMetrics().widthPixels * 0.86f);
+            lp.windowAnimations = 0;
+            w.setAttributes(lp);
+        }
+
+        final String[] curNonce = new String[]{String.valueOf(System.currentTimeMillis())};
+        final int[] pollCount = new int[]{0};
+        final Runnable[] pollerRef = new Runnable[1];
+
+        btnClose.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dlg.dismiss(); }
+        });
+        btnAct.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                btnAct.setVisibility(View.GONE);
+                btnClose.setEnabled(false);
+                btnClose.setText("更新中...");
+                tvMsg.setText("正在下载升级包并校验 SHA-256，请勿断电或退出...");
+                curNonce[0] = String.valueOf(System.currentTimeMillis());
+                pollCount[0] = 0;
+                KfbBridge.sendCmd("doupdate " + curNonce[0]);
+                mHandler.removeCallbacks(pollerRef[0]);
+                mHandler.postDelayed(pollerRef[0], 900L);
+            }
+        });
+
+        pollerRef[0] = new Runnable() {
+            @Override
+            public void run() {
+                if (isFinishing() || !dlg.isShowing()) return;
+                pollCount[0]++;
+                Map<String, String> st = KfbBridge.readOtaState();
+                String nonce = st.get("nonce");
+                String state = st.get("state");
+                if (curNonce[0].equals(nonce) && state != null) {
+                    String cur = st.get("cur");
+                    String latest = st.get("latest");
+                    String msg = st.get("msg");
+                    String notes = st.get("notes");
+                    if ("checking".equals(state) || "downloading".equals(state)
+                            || "verifying".equals(state) || "applying".equals(state)) {
+                        if (msg != null && !msg.isEmpty()) tvMsg.setText(msg);
+                        mHandler.postDelayed(this, 900L);
+                        return;
+                    }
+                    if ("restarting".equals(state)) {
+                        tvMsg.setText(msg != null && !msg.isEmpty() ? msg : "更新完成，正在自动重启 kinadriod...");
+                        btnClose.setEnabled(false);
+                        btnAct.setVisibility(View.GONE);
+                        return;
+                    }
+                    if ("available".equals(state)) {
+                        tvTitle.setText("发现新版本 v" + latest);
+                        String body = "当前版本：v" + (cur != null ? cur : "?")
+                                + "  →  最新版本：v" + latest + "\n\n"
+                                + "更新内容：\n" + (notes != null && !notes.isEmpty() ? notes.replace("\\n", "\n") : "常规优化与修复")
+                                + "\n\n仅下载约 170 KB 升级包，自动保留所有已装软件、字体和壁纸，更新后将自动重启。";
+                        tvMsg.setText(body);
+                        btnClose.setEnabled(true);
+                        btnClose.setText("稍后");
+                        btnAct.setVisibility(View.VISIBLE);
+                        return;
+                    }
+                    if ("up_to_date".equals(state)) {
+                        tvMsg.setText(msg != null && !msg.isEmpty() ? msg : "当前已是最新版本。");
+                        btnClose.setEnabled(true);
+                        btnClose.setText("知道了");
+                        btnAct.setVisibility(View.GONE);
+                        return;
+                    }
+                    if ("error".equals(state)) {
+                        tvMsg.setText(msg != null && !msg.isEmpty() ? msg : "检查更新失败，请稍后重试。");
+                        btnClose.setEnabled(true);
+                        btnClose.setText("关闭");
+                        btnAct.setVisibility(View.GONE);
+                        return;
+                    }
+                }
+                if (pollCount[0] >= 75) {
+                    tvMsg.setText("连接超时，请检查 Wi-Fi 网络后重试。");
+                    btnClose.setEnabled(true);
+                    btnClose.setText("关闭");
+                    return;
+                }
+                mHandler.postDelayed(this, 900L);
+            }
+        };
+
+        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface d) {
+                mHandler.removeCallbacks(pollerRef[0]);
+            }
+        });
+
+        dlg.show();
+        KfbBridge.sendCmd("checkupdate " + curNonce[0]);
+        mHandler.postDelayed(pollerRef[0], 900L);
     }
 
     private void setLight(int lv, boolean commit) {

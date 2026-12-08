@@ -25,7 +25,7 @@ say() {
     fi
 }
 
-say "kinadriod v1.2.1" "Migrating runtime files..." "Please wait..."
+say "kinadriod v1.2.2" "Migrating runtime files..." "Please wait..."
 
 # Stop any running instance first
 [ -f "$OLD/boot/stop.sh" ] && sh "$OLD/boot/stop.sh" >/dev/null 2>&1 || true
@@ -86,7 +86,7 @@ rm -f /mnt/us/documents/VeraDroid-Mini.sh /mnt/base-us/documents/VeraDroid-Mini.
 rm -rf /mnt/us/documents/VeraDroid-Mini.sh.sdr /mnt/base-us/documents/VeraDroid-Mini.sh.sdr /mnt/us/extensions/VeraDroid-Mini /mnt/base-us/extensions/VeraDroid-Mini 2>/dev/null || true
 
 if [ -f "$NEW_IMG" ] && [ -x "$NEW/bin/veradroid-epd" ]; then
-    say "kinadriod v1.2.1 ready!" "Tap 'kinadriod' in your library." "Migration script cleaned up."
+    say "kinadriod v1.2.2 ready!" "Tap 'kinadriod' in your library." "Migration script cleaned up."
     # Safe to delete self now because kin_migrate_main() is already parsed into RAM
     rm -f "$0" /mnt/us/documents/kinadriod-Migrate.sh /mnt/base-us/documents/kinadriod-Migrate.sh 2>/dev/null || true
     rm -rf /mnt/us/documents/kinadriod-Migrate.sh.sdr /mnt/base-us/documents/kinadriod-Migrate.sh.sdr 2>/dev/null || true

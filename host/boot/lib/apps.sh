@@ -650,6 +650,10 @@ cmd_listen() {
                 ( aot_compile_all 0 ) </dev/null >>"$LOG" 2>&1 3>&- & ;;
             aotforce)
                 ( aot_compile_all 1 ) </dev/null >>"$LOG" 2>&1 3>&- & ;;
+            checkupdate)
+                ( ota_check "$_arg" ) </dev/null >>"$LOG" 2>&1 3>&- & ;;
+            doupdate)
+                ( ota_apply "$_arg" ) </dev/null >>"$LOG" 2>&1 3>&- & ;;
             switch)  ( switch_app ) </dev/null >>"$LOG" 2>&1 3>&- & ;;
             launch)
                 case "$_arg" in ''|*[!A-Za-z0-9_.]*) ;; *)

@@ -1,0 +1,6 @@
+{
+  "version": "1.2.2",
+  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.2/kinadriod-v1.2.2-ota.tar.gz",
+  "ota_sha256": "c92305403aa7a795510e380adbda6635fe9dc3037673c7c261034051224b7f93",
+  "notes": "新增桌面一键在线更新（支持多镜像与 SHA-256 校验，零后台耗电）；新增新装 APK 加速锁；完整适配 Colorsoft 彩屏与全系 28 机型"
+}

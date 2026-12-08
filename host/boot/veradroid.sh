@@ -11,7 +11,7 @@ esac
 umask 022
 VD=${VD:-$(cd "$(dirname "$0")/.." && pwd)}
 . "$VD/boot/lib/common.sh"
-for _m in settings squashfs kmod slim memory framework container input network freeze sleep status apps; do
+for _m in settings squashfs kmod slim memory framework container input network freeze sleep status ota apps; do
     . "$VD/boot/lib/$_m.sh"
 done
 mkdir -p "$SYS" "$W"
