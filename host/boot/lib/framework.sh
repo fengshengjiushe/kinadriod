@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Minimal Kindle UI pause/stop/restore (supports KV 5.13 soft-float vdkaf-sf & newer armhf Kindles)
 FWD=$W/fw
-FW_BASE="mtp stored webreader kfxreader kfxview todo tmd rcm archive scanner stackdumpd phd dcm whisperd contentpackd fastmetrics"
+FW_BASE="mtp stored webreader kfxreader kfxview todo tmd rcm archive scanner stackdumpd phd dcm whisperd fastmetrics"
 PM_PENDING=/var/local/platform-metrics/pending-notifications
 
 pm_pending_guard() {
@@ -218,6 +218,10 @@ framework_start() {
     [ -f "$FWD/core_pattern" ] && cat "$FWD/core_pattern" > /proc/sys/kernel/core_pattern 2>/dev/null
     rm -rf "$FWD"
     # Trigger delayed bookshelf rescan so KPPMainApp never hides kinadriod.sh after returning to Kindle
-    ( cd / && setsid sh -c 'sleep 3; lipc-set-prop com.lab126.scanner doFullScan 1 >/dev/null 2>&1 || true' </dev/null >/dev/null 2>&1 & )
+    if [ -f /etc/upstart/kppmainapp.conf ]; then
+        ( cd / && setsid sh -c 'sleep 8; [ -f /mnt/us/documents/kinadriod.sh ] && touch /mnt/us/documents/kinadriod.sh >/dev/null 2>&1 || true; lipc-set-prop com.lab126.scanner doFullScan 1 >/dev/null 2>&1 || true; sleep 12; lipc-set-prop com.lab126.scanner doFullScan 1 >/dev/null 2>&1 || true' </dev/null >/dev/null 2>&1 & )
+    else
+        ( cd / && setsid sh -c 'sleep 3; lipc-set-prop com.lab126.scanner doFullScan 1 >/dev/null 2>&1 || true' </dev/null >/dev/null 2>&1 & )
+    fi
     t "fw: kindle ui resumed"
 }

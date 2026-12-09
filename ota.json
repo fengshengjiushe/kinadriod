@@ -1,7 +1,7 @@
 {
-  "version": "1.2.5",
+  "version": "1.2.6",
   "ota_url_cn": "https://gitee.com/Heather_joyful/kinadriod/raw/main/ota/kinadriod-ota.tar.gz",
-  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.5/kinadriod-v1.2.5-ota.tar.gz",
-  "ota_sha256": "490d0f5b0e1898e0ff52c46f23a04d651c9d84c3a0edbf25afe5f8efd5e5fd07",
-  "notes": "下拉控制面板新增「动画 开/关」一键硬件翻页动画（KC/PW6 走原厂 MTK 硬件水波纹，KV 走 6 步快速划页，默认关闭 0 耗电）；优化新放 APK 进目录后的即时安装状态提示"
+  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.6/kinadriod-v1.2.6-ota.tar.gz",
+  "ota_sha256": "72df66127b3bd088136c8bb1cc19df746e889465a0e0208d160db72c85ea547d",
+  "notes": "修复 Kindle 5.18(Colorsoft/PW6) 退出后书架偶尔隐藏 kinadriod 入口的问题（不再停止 contentpackd + 8s/20s 延迟重扫）；包含 v1.2.5 一键硬件水波纹翻页动画开关及新放 APK 即时安装提示"
 }
