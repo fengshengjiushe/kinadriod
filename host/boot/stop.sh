@@ -131,6 +131,8 @@ fi
 
 sys_holders_kill
 type sqsh_umount >/dev/null 2>&1 && sqsh_umount
-storage_umount
+# On hot-restart (RS=1, e.g. OTA apply), keep $SYS mounted so veradroid.sh immediately reuses it
+# without hitting loop-still-busy even when invoked by older in-memory do_restart (< v1.2.7).
+[ -z "$RS" ] && storage_umount
 [ -z "$SHUT" ] && [ -z "$RS" ] && userstore_check
 echo stopped

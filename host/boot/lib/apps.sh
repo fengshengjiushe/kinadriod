@@ -566,8 +566,21 @@ log_release() { exec >>/tmp/kinadriod-stop.log 2>&1; }
 do_stop() { t "stop requested"; log_release; sh "$VD/boot/stop.sh" >/dev/null 2>&1; exit 0; }
 do_restart() {
     t "restart requested"; touch "$W/restarting"
-    log_release; sh "$VD/boot/stop.sh" >/dev/null 2>&1
-    sh "$VD/boot/veradroid.sh" </dev/null >/dev/null 2>&1 &
+    log_release
+    # Double-fork + setsid reparents the restart runner to PID 1 with no open FDs on $SYS ($LOG),
+    # so stop.sh cleanly kills cmd_listen and unmounts $SYS without EBUSY / loop-still-busy.
+    (
+        cd /
+        for _fd in $(ls /proc/$$/fd 2>/dev/null); do
+            case "$_fd" in 0|1|2|*[!0-9]*) ;; *) eval "exec $_fd>&-" 2>/dev/null || true ;; esac
+        done
+        _rs_cmd='sleep 1; sh "$1/boot/stop.sh" >>/tmp/kinadriod-restart.log 2>&1; exec sh "$1/boot/veradroid.sh" </dev/null >/dev/null 2>&1'
+        if command -v setsid >/dev/null 2>&1; then
+            setsid sh -c "$_rs_cmd" sh "$VD" </dev/null >>/tmp/kinadriod-restart.log 2>&1 &
+        else
+            sh -c "$_rs_cmd" sh "$VD" </dev/null >>/tmp/kinadriod-restart.log 2>&1 &
+        fi
+    ) </dev/null >/dev/null 2>&1 &
     exit 0
 }
 do_exit() {

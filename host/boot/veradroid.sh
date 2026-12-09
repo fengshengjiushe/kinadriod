@@ -66,7 +66,7 @@ trap 'rm -f "$W/starting/pid"; rmdir "$W/starting" 2>/dev/null' EXIT
 
 # Clean any stale leftovers
 sh "$VD/boot/stop.sh" --stale >/dev/null 2>&1
-storage_mount || { vd_notice "系统镜像挂载失败，请重启 Kindle 后重试" "Failed to mount system image"; exit 1; }
+storage_mount || { vd_notice "系统镜像挂载失败，请重启 Kindle 后重试" "Failed to mount system image"; framework_paused && framework_start; exit 1; }
 type sqsh_mount >/dev/null 2>&1 && sqsh_mount
 settings_load
 if [ -n "$REQ_APP" ]; then

@@ -347,7 +347,7 @@ sys_holders_kill() {
         _p=${_d#/proc/}
         case "$_anc" in *" $_p "*) continue ;; esac
         _c=$(tr '\000' ' ' 2>/dev/null < "$_d/cmdline") || continue
-        case "$_c" in *"$VD/boot/"*|sleep\ *|usleep\ *|/bin/sleep\ *) ;; *) continue ;; esac
+        case "$_c" in *"$VD/boot/"*|sh\ *|/bin/sh\ *|sleep\ *|usleep\ *|/bin/sleep\ *) ;; *) continue ;; esac
         ls -l "$_d/cwd" "$_d/root" "$_d/fd" 2>/dev/null | grep -q -- "-> $SYS\(/\|\$\)" || continue
         kill -9 "$_p" 2>/dev/null
     done
