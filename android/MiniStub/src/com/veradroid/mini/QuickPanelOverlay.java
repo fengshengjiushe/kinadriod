@@ -42,6 +42,7 @@ final class QuickPanelOverlay {
     private static TextView btnWarmthToggle;
     private static TextView btnWifi;
     private static TextView btnBt;
+    private static TextView btnAnim;
     private static TextView btnClear;
     private static TextView btnFast;
     private static TextView btnColor;
@@ -64,6 +65,7 @@ final class QuickPanelOverlay {
     private static boolean colorOn = true;
     private static boolean aotRunning = false;
     private static int smoothMode = 2;
+    private static int animMode = 0;
     private static String systemFont = "";
     private static String saverMode = "rotate";
     private static boolean saverTrans = true;
@@ -299,6 +301,14 @@ final class QuickPanelOverlay {
             }
         });
         btnBt.setVisibility(View.GONE);
+        btnAnim = FlatUi.makeBtn(appCtx, "动画 关", false);
+        btnAnim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                animMode = (animMode > 0) ? 0 : 1;
+                KfbBridge.applySetting("KFB_ANIM_MODE", String.valueOf(animMode));
+                refreshUi();
+            }
+        });
         btnFont = FlatUi.makeBtn(appCtx, "字体", false);
         btnFont.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -328,7 +338,7 @@ final class QuickPanelOverlay {
         btnUninst.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showUninstallDialog(); }
         });
-        addEqual(rExtra, btnWifi, btnBt, btnFont, btnSaver, btnUninst);
+        addEqual(rExtra, btnWifi, btnBt, btnAnim, btnFont, btnSaver, btnUninst);
         card.addView(rExtra);
 
         // Row 3: Home & Return to Kindle
@@ -429,6 +439,7 @@ final class QuickPanelOverlay {
         isColorPanel = "cs".equals(model) || "ksc".equals(model);
         colorOn = !"0".equals(set.get("KFB_COLOR"));
         smoothMode = parseInt(set.get("KFB_SMOOTH"), 2);
+        animMode = Math.max(0, Math.min(5, parseInt(set.get("KFB_ANIM_MODE"), 0)));
         lightMax = Math.max(1, parseInt(st.get("lightmax"), 24));
         lightLevel = Math.max(0, Math.min(lightMax, parseInt(st.get("light"), 0)));
         hasWarmth = "1".equals(st.get("haswarmth"));
@@ -473,6 +484,8 @@ final class QuickPanelOverlay {
             btnBt.setText(btOn ? "蓝牙 开" : "蓝牙 关");
             FlatUi.styleBtn(appCtx, btnBt, btOn);
         }
+        btnAnim.setText(animMode > 0 ? "动画 开" : "动画 关");
+        FlatUi.styleBtn(appCtx, btnAnim, animMode > 0);
         btnFont.setText(systemFont.isEmpty() ? "字体:默认" : "字体:自定");
         FlatUi.styleBtn(appCtx, btnFont, !systemFont.isEmpty());
         if ("kindle".equals(saverMode)) btnSaver.setText("壁纸:原生");

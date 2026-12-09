@@ -173,10 +173,10 @@ apk_install_file() { # $1 = host path to apk
     esac
     ensure_installd_dirs
     mkdir -p "$SYS/data/local/tmp" 2>/dev/null
-    cp -f "$_src" "$SYS/data/local/tmp/vdinst.apk" || { rm -f "$SYS/data/local/tmp/vdinst.apk"; return 1; }
     read -r _mp _ < /proc/self/stat 2>/dev/null || _mp=$$
     echo "$_mp" > "$W/installing"
     printf '1\n' > "$X/ctl/installing.apk" 2>/dev/null || true
+    cp -f "$_src" "$SYS/data/local/tmp/vdinst.apk" || { rm -f "$SYS/data/local/tmp/vdinst.apk" "$W/installing"; return 1; }
     adb_sh_t 10 'setprop pm.dexopt.install verify-at-runtime' >/dev/null 2>&1 || true
     t "apps: installing ${_src##*/} (${_sz} bytes)..."
     _res=$(adb_sh_t 300 "cmd package install -r -d -g -S $_sz < /data/local/tmp/vdinst.apk" 2>&1 | tr '\r\n' ' ')

@@ -152,7 +152,8 @@ display_start() {
                 --contrast "${KFB_CONTRAST:-1.3}" --dither "${KFB_DITHER:-0}" --flash "${KFB_FLASH:-12}" \
                 --invert "${KFB_INVERT:-0}" --lightf "${KFB_LIGHTF:-0}" --darken "${KFB_DARKEN:-0}" \
                 --y8 "$(y8_enabled && echo 1 || echo 0)" --mode "${KFB_MODE:-1}" --settle "${KFB_SETTLE:-25}" \
-                --hold "${KFB_HOLD:-0}" --flip-input 2000 --anim-mode 0 \
+                --hold "${KFB_HOLD:-0}" --flip-input 2000 \
+                --anim-mode "${KFB_ANIM_MODE:-0}" --anim-dir "${KFB_ANIM_DIR:-2}" --anim-steps "${KFB_ANIM_STEPS:-12}" --anim-min "${KFB_ANIM_MIN:-45}" \
                 --scroll-delay "${KFB_SCROLLDELAY:-500}" --scroll-style "${KFB_SCROLLSTYLE:-1}" --scroll-a2 "$_sa2" \
                 $(rot_args) >>"$W/epd.log" 2>&1 & ;;
         *)
@@ -167,7 +168,8 @@ display_start() {
                 --scroll-delay "${KFB_SCROLLDELAY:-240}" --scroll-style "${KFB_SCROLLSTYLE:-1}" --scroll-a2 "$_sa2" \
                 --scroll-du "${KFB_SCROLLDU:-240}" --img-gray "${KFB_IMG:-0}" --gcn "${KFB_GCN:-18}" \
                 --mono 0 --max-defer 1200 --flip-input 2000 --reagl-min "${KFB_REAGL_MIN:-22}" \
-                --anim-mode 0 --swipe 1 --pwrdown "${KFB_PWRDOWN:-1000}" \
+                --anim-mode "${KFB_ANIM_MODE:-0}" --anim-dir "${KFB_ANIM_DIR:-2}" --anim-steps "${KFB_ANIM_STEPS:-12}" --anim-min "${KFB_ANIM_MIN:-45}" \
+                --swipe 1 --pwrdown "${KFB_PWRDOWN:-1000}" \
                 $(rot_args) >>"$W/epd.log" 2>&1 & ;;
     esac
     _epd_pid=$!

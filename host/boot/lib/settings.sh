@@ -332,6 +332,7 @@ settings_apply() {
         while IFS='=' read -r _k _v; do
             case "$_k" in
                 KFB_CONTRAST|KFB_DITHER|KFB_FLASH|KFB_INVERT|KFB_MODE|KFB_SETTLE|KFB_HOLD|KFB_SMOOTH|\
+                KFB_ANIM_MODE|KFB_ANIM_DIR|KFB_ANIM_STEPS|KFB_ANIM_MIN|\
                 KFB_ROTATE|KFB_HZ|KFB_FASTIO|SINGLE_APP|APP_1|APP_2|ACTIVE_APP|DUAL_APP_EXCLUSIVE|\
                 SINGLE_APP_AUDIO|PAGE_KEYS_MAP|PAGE_KEYS_SWAP|G_BL|G_BR|G_EDGE_BACK|BOOST_MS|\
                 SAVER_MODE|KFB_SAVER_TRANS|HUD_CORNER)
@@ -379,6 +380,7 @@ settings_apply() {
     fi
     epd_send SET "$KFB_CONTRAST" "$KFB_DITHER" "$KFB_FLASH" "$KFB_INVERT" "$KFB_MODE" "$KFB_SETTLE" "${KFB_LIGHTF:-0}" "${KFB_DARKEN:-0}"
     epd_send HOLD "${KFB_HOLD:-70}"
+    epd_send ANIM "${KFB_ANIM_MODE:-0}" "${KFB_ANIM_DIR:-2}" "${KFB_ANIM_STEPS:-12}" "${KFB_ANIM_MIN:-45}"
     case "$(uname -r 2>/dev/null)" in
         4.9.*|5.*|6.*)
             epd_send PACE "${KFB_PACE:-1}"

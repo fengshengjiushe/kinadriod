@@ -1,7 +1,7 @@
 {
-  "version": "1.2.4",
+  "version": "1.2.5",
   "ota_url_cn": "https://gitee.com/Heather_joyful/kinadriod/raw/main/ota/kinadriod-ota.tar.gz",
-  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.4/kinadriod-v1.2.4-ota.tar.gz",
-  "ota_sha256": "a742df1b2a0a43ecd53f52e7431e232369730f17fa4699d4ee0ce7fd122e42b4",
-  "notes": "修复legacy全新离线安装卡在94%的P0问题（完整保留vold/vdc等系统底层二进制，已在KV从零全新安装实测通过，0内存/0耗电增加）；同步包含v1.2.3全部Colorsoft/PW6优化（loopdio直读写、512MB双zram、彩屏防花屏管线、秒开悬浮面板+硬件色温条+彩屏黑白切换、12秒阅读冻眠与5.18+Wi-Fi归还）"
+  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.5/kinadriod-v1.2.5-ota.tar.gz",
+  "ota_sha256": "490d0f5b0e1898e0ff52c46f23a04d651c9d84c3a0edbf25afe5f8efd5e5fd07",
+  "notes": "下拉控制面板新增「动画 开/关」一键硬件翻页动画（KC/PW6 走原厂 MTK 硬件水波纹，KV 走 6 步快速划页，默认关闭 0 耗电）；优化新放 APK 进目录后的即时安装状态提示"
 }
