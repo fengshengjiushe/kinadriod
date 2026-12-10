@@ -1,7 +1,7 @@
 {
-  "version": "1.2.9",
+  "version": "1.2.10",
   "ota_url_cn": "https://gitee.com/Heather_joyful/kinadriod/raw/main/ota/kinadriod-ota.tar.gz",
-  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.9/kinadriod-v1.2.9-ota.tar.gz",
-  "ota_sha256": "a990a197f6d5b0045c791a8ce9d12b40b1beb817b40fffbfddbabb7c191fd181",
-  "notes": "修复「自定义首页名称」弹窗因全屏透明遮罩+闪烁光标导致的打字卡顿（改用紧凑不透明窗口，输入大幅提速）；修复「安卓空间大小调整」期间被桌面遮挡进度条假死的问题（立即提示+清屏中文进度条+64位容量计算+持久化 logs/resize.log）"
+  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.10/kinadriod-v1.2.10-ota.tar.gz",
+  "ota_sha256": "755c140d305774616e25cf39fed87367a4570bef91d94162d07f7f16dab01081",
+  "notes": "重大修复：彻底消除 v1.2.8/v1.2.9 在部分 Kindle 上读取系统镜像大小时触发的 6 分钟 eMMC 阻塞卡顿（wc -c 替换为毫秒级 stat() + 异步状态刷新），设置中心 5 项功能（卸载应用/卸载 kinadriod/清缓存/无损空间调整/自定义首页名称）全面丝滑可用"
 }

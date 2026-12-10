@@ -50,7 +50,7 @@ esac
 [ "$TARGET_MB" -ge 700 ] && [ "$TARGET_MB" -le 16384 ] || rs_abort_restart "目标容量超出允许范围 (700-16384MB)"
 [ -f "$SYSTEM_IMG" ] || rs_abort_restart "找不到系统镜像文件"
 
-CUR_BYTES=$(wc -c < "$SYSTEM_IMG" 2>/dev/null | tr -d ' ' || echo 0)
+CUR_BYTES=$(file_size_bytes "$SYSTEM_IMG")
 CUR_MB=$(bytes_to_mb "$CUR_BYTES")
 USED_MB=$(df -Pk "$SYS" 2>/dev/null | awk 'NR==2{print int($3/1024); exit}')
 HOST_FREE_MB=$(df -Pk /mnt/base-us 2>/dev/null | awk 'NR==2{print int($4/1024); exit}')
@@ -224,7 +224,7 @@ else
                 else
                     dd if=/dev/null of="$SYSTEM_IMG" bs=1048576 seek="$TARGET_MB" 2>/dev/null && _trunc_ok=1
                 fi
-                _got_bytes=$(wc -c < "$SYSTEM_IMG" 2>/dev/null | tr -d ' ' || echo 0)
+                _got_bytes=$(file_size_bytes "$SYSTEM_IMG")
                 if [ "$_trunc_ok" = 1 ] && [ "$_got_bytes" = "$_want_bytes" ]; then
                     rs_say "正在对齐文件系统边界..." 85 1
                     "$R2FS" -f "$SYSTEM_IMG" >>"$LOG_RS" 2>&1 || true

@@ -26,8 +26,8 @@ status_write() {
     _hostfree=$(df -Pk /mnt/base-us 2>/dev/null | awk 'NR==2{print int($4/1024); exit}')
     _imgsz=0
     if [ -f "$SYSTEM_IMG" ]; then
-        _imgb=$(wc -c < "$SYSTEM_IMG" 2>/dev/null || echo 0)
-        _imgsz=$(( ${_imgb:-0} / 1048576 ))
+        _imgb=$(file_size_bytes "$SYSTEM_IMG")
+        _imgsz=$(awk -v b="${_imgb:-0}" 'BEGIN{printf "%d", b / 1048576}')
     fi
     [ "${_imgsz:-0}" -gt 0 ] || _imgsz=$_disktot
     _vd_uniq _su
@@ -56,7 +56,7 @@ status_write() {
         echo "turbo=1"
         echo "minibuild=ultra-2app"
         _kv=$(tr -d ' \r\n' < "$VD/version" 2>/dev/null || true)
-        echo "version=${_kv:-1.2.9}"
+        echo "version=${_kv:-1.2.10}"
         echo "model=${MODEL_SUB:-kv}"
         echo "app1=${APP_1:-}"
         echo "app2=${APP_2:-}"

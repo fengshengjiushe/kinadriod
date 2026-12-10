@@ -47,6 +47,13 @@ alive() {
     [ -n "$_ap" ] && kill -0 "$_ap" 2>/dev/null
 }
 
+# Instant 0-byte-read file size via stat(2) (NEVER use wc -c on multi-GB images!)
+file_size_bytes() {
+    _fsb=$(stat -c %s "$1" 2>/dev/null)
+    case "$_fsb" in ''|*[!0-9]*) _fsb=$(ls -ln "$1" 2>/dev/null | awk '{print $5; exit}') ;; esac
+    echo "${_fsb:-0}"
+}
+
 # Exact Android package PID lookup via /proc/*/cmdline (immune to 15-char /proc/comm truncation on 5.18 procps!)
 pkg_pids() {
     [ -n "$1" ] || return 1

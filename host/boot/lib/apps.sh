@@ -773,7 +773,7 @@ cmd_listen() {
                     epd_send COLOR "$_arg"
                     status_write ;;
                 esac ;;
-            status)  media_lists_publish; status_write ;;
+            status)  ( media_lists_publish; status_write ) </dev/null >/dev/null 2>&1 3>&- & ;;
             apply)   settings_apply ;;
             light)   case "$_arg" in [0-9]|[0-9][0-9]) light_set "$_arg" ;; esac ;;
             warmth)

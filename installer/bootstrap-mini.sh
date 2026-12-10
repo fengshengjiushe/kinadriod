@@ -417,8 +417,8 @@ if [ -f "$SYSTEM_IMG" ]; then
     say "检测到已有安装，正在无损更新 VeraDroid Mini（保留微信读书与书库数据）..." \
         "Updating VeraDroid Mini in-place (preserving WeRead & user data)..."
     # Safely expand legacy 1280 MB image by +512 MB if /mnt/base-us has >= 1200 MB free
-    _img_bytes=$(wc -c < "$SYSTEM_IMG" 2>/dev/null || echo 0)
-    _img_mb=$(( ${_img_bytes:-0} / 1048576 ))
+    _img_bytes=$(stat -c %s "$SYSTEM_IMG" 2>/dev/null || ls -ln "$SYSTEM_IMG" 2>/dev/null | awk '{print $5; exit}')
+    _img_mb=$(awk -v b="${_img_bytes:-0}" 'BEGIN{printf "%d", b / 1048576}')
     _r2fs=""
     _e2fs=""
     for _c in "$VD/bin/resize2fs" "$(command -v resize2fs 2>/dev/null || true)"; do [ -n "$_c" ] && [ -x "$_c" ] && { _r2fs=$_c; break; }; done
