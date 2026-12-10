@@ -584,6 +584,42 @@ do_restart() {
     exit 0
 }
 
+typing_mode_set() {
+    _tm_on=${1:-0}
+    _oldp=$(cat "$W/typing.pid" 2>/dev/null || true)
+    [ -n "$_oldp" ] && kill "$_oldp" 2>/dev/null || true
+    rm -f "$W/typing.pid" 2>/dev/null || true
+    if [ "$_tm_on" = 1 ]; then
+        : > "$W/typing.on" 2>/dev/null || true
+        # Upstream veradroid-epd values: MONO 128 (pure B&W threshold), MAXDEFER 0 (no 1.2s flush), FAST 120000 (native fast mode)
+        cpu_gov_set performance 2>/dev/null || true
+        for _ip in $(pkg_pids com.veradroid.ime 2>/dev/null); do
+            renice -5 "$_ip" >/dev/null 2>&1 || renice -n -5 -p "$_ip" >/dev/null 2>&1 || true
+        done
+        epd_send SET "${KFB_CONTRAST:-1.3}" 0 0 "${KFB_INVERT:-0}" 2 10 0 0
+        epd_send HOLD 0
+        epd_send MONO 128
+        epd_send MAXDEFER 0
+        epd_send FAST 120000
+        # 120s safety timeout so typing mode can never stay stuck if dialog closes abnormally
+        ( sleep 120; [ -f "$W/typing.on" ] && typing_mode_set 0 ) </dev/null >/dev/null 2>&1 &
+        echo $! > "$W/typing.pid" 2>/dev/null || true
+    else
+        [ -f "$W/typing.on" ] || return 0
+        rm -f "$W/typing.on" 2>/dev/null || true
+        cpu_gov_restore 2>/dev/null || true
+        cpu_gov_tune_on 2>/dev/null || true
+        settings_load
+        # Wait for VeraIME hide animation to finish completely on single-core KV, then full-clear keyboard ghosting
+        usleep 750000 2>/dev/null || sleep 1
+        epd_send FAST 0
+        epd_send SET "$KFB_CONTRAST" "$KFB_DITHER" "$KFB_FLASH" "$KFB_INVERT" "$KFB_MODE" "$KFB_SETTLE" "${KFB_LIGHTF:-0}" "${KFB_DARKEN:-0}"
+        epd_send HOLD "${KFB_HOLD:-70}"
+        epd_send_scroll
+        epd_send FULL
+    fi
+}
+
 op_state_set() {
     [ -d "$X/ctl" ] || return 0
     _op_tmp="$X/ctl/op.state.tmp.$$"
@@ -774,6 +810,10 @@ cmd_listen() {
                     status_write ;;
                 esac ;;
             status)  ( media_lists_publish; status_write ) </dev/null >/dev/null 2>&1 3>&- & ;;
+            typing)
+                case "$_arg" in 0|1)
+                    ( typing_mode_set "$_arg" ) </dev/null >/dev/null 2>&1 3>&- & ;;
+                esac ;;
             apply)   settings_apply ;;
             light)   case "$_arg" in [0-9]|[0-9][0-9]) light_set "$_arg" ;; esac ;;
             warmth)

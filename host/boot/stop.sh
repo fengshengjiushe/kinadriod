@@ -49,7 +49,7 @@ while [ $_ai -lt 12 ]; do
 done
 in_anc() { case "$_anc" in *" $1 "*) return 0 ;; esac; return 1; }
 
-for _f in watchdog sleep cmd afterboot slirp shutw dedup idlefz; do
+for _f in watchdog sleep cmd afterboot slirp shutw dedup idlefz typing; do
     _p=$(cat "$W/$_f.pid" 2>/dev/null)
     [ -n "$_p" ] || continue
     for _c in $(pgrep -P "$_p" 2>/dev/null); do
@@ -103,7 +103,7 @@ if [ -z "$STALE" ] && [ -z "$RS" ]; then
 fi
 
 rm -f "$W/pid" "$W/unshare.pid" "$W/mode" "$W/frozen" "$W/saver_frozen" "$W/saver_nofreeze" \
-      "$W/booted" "$W/splash.on" "$W/cmdline" "$W/sleep.cur" "$W/sleep.ev."* \
+      "$W/booted" "$W/splash.on" "$W/cmdline" "$W/sleep.cur" "$W/sleep.ev."* "$W/typing.on" \
       "$W/epd.log" "$W/input.log" "$W/input.err" "$W/slirp.sock" "$W/slirp.log" "$W/exit.ack"
 rm -rf "$W/exiting" "$W/kfb"
 

@@ -1,7 +1,7 @@
 {
-  "version": "1.2.10",
+  "version": "1.2.11",
   "ota_url_cn": "https://gitee.com/Heather_joyful/kinadriod/raw/main/ota/kinadriod-ota.tar.gz",
-  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.10/kinadriod-v1.2.10-ota.tar.gz",
-  "ota_sha256": "755c140d305774616e25cf39fed87367a4570bef91d94162d07f7f16dab01081",
-  "notes": "重大修复：彻底消除 v1.2.8/v1.2.9 在部分 Kindle 上读取系统镜像大小时触发的 6 分钟 eMMC 阻塞卡顿（wc -c 替换为毫秒级 stat() + 异步状态刷新），设置中心 5 项功能（卸载应用/卸载 kinadriod/清缓存/无损空间调整/自定义首页名称）全面丝滑可用"
+  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.11/kinadriod-v1.2.11-ota.tar.gz",
+  "ota_sha256": "12d0b9afcdf6a6f7be93451035c5040f603d0cfe83c33b5d5362ad303461b782",
+  "notes": "新增打字极速不闪屏模式（自动启用 MONO 128 + MAXDEFER 0 + FAST 原生快刷 + 临时满频加速拼音，关闭输入框自动收起键盘并全屏清残影恢复清晰画质，0 额外待机/阅读耗电）；强化 KV 等老机型「极速」档位响应"
 }

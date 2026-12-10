@@ -213,7 +213,7 @@ smooth_apply() {
             esac ;;
         *)
             case "$KFB_SMOOTH" in
-                1) KFB_MODE=2; KFB_HOLD=0;  KFB_SETTLE=20; KFB_SCROLLWFM=0 ;;
+                1) KFB_MODE=2; KFB_HOLD=0;  KFB_SETTLE=10; KFB_SCROLLWFM=1 ;;
                 2) KFB_MODE=1; KFB_HOLD=0;  KFB_SETTLE=25; KFB_SCROLLWFM=0 ;;
                 3) KFB_MODE=1; KFB_HOLD=0;  KFB_SETTLE=30; KFB_SCROLLWFM=0 ;;
                 4) KFB_MODE=2; KFB_HOLD=0;  KFB_SETTLE=15; KFB_SCROLLWFM=1 ;;

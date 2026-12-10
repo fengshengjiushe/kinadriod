@@ -14,7 +14,7 @@ VD=/mnt/base-us/kinadriod
 SYS=/mnt/base-us/system/kinadriod
 SYSTEM_IMG=$VD/kinadriod-sys.img
 W=/dev/shm/kinadriod
-KIN_VER=1.2.10
+KIN_VER=1.2.11
 SCRIPT_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd || echo /mnt/us/documents)
 
 kin_install_main() {

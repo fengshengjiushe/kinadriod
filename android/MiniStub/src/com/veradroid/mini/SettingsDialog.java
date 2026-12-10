@@ -19,6 +19,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -580,8 +581,20 @@ final class SettingsDialog {
         btnRow.addView(btnSave, b3);
         body.addView(btnRow, rowLp);
 
+        final Runnable hideIme = new Runnable() {
+            @Override public void run() {
+                try {
+                    InputMethodManager imm = (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+                    if (imm != null && et.getWindowToken() != null) {
+                        imm.hideSoftInputFromWindow(et.getWindowToken(), 0);
+                    }
+                } catch (Throwable ignored) {}
+            }
+        };
+
         btnReset.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                hideIme.run();
                 KfbBridge.applySetting("HOME_TITLE", "default");
                 KioskActivity.notifyTitleChanged("kinadriod");
                 dlg.dismiss();
@@ -589,10 +602,14 @@ final class SettingsDialog {
             }
         });
         btnCancel.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { dlg.dismiss(); }
+            @Override public void onClick(View v) {
+                hideIme.run();
+                dlg.dismiss();
+            }
         });
         btnSave.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                hideIme.run();
                 String raw = et.getText() != null ? et.getText().toString() : "";
                 String clean = sanitizeTitle(raw);
                 if (clean.isEmpty() || "kinadriod".equals(clean)) {
@@ -609,6 +626,13 @@ final class SettingsDialog {
 
         card.addView(body);
         attachCompactCard(ctx, dlg, card, 0.86f, Gravity.TOP | Gravity.CENTER_HORIZONTAL, FlatUi.dp(ctx, 72));
+        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface d) {
+                hideIme.run();
+                KfbBridge.sendCmd("typing 0");
+            }
+        });
+        KfbBridge.sendCmd("typing 1");
         dlg.show();
         et.requestFocus();
     }
