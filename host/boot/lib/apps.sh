@@ -694,10 +694,11 @@ do_resize_sys() {
         for _fd in $(ls /proc/$$/fd 2>/dev/null); do
             case "$_fd" in 0|1|2|*[!0-9]*) ;; *) eval "exec $_fd>&-" 2>/dev/null || true ;; esac
         done
+        _rz_cmd='sleep 1; exec sh /tmp/kinadriod-resize.sh "$1"'
         if command -v setsid >/dev/null 2>&1; then
-            setsid sh /tmp/kinadriod-resize.sh "$_rz_mb" </dev/null >/tmp/kinadriod-resize.log 2>&1 &
+            setsid sh -c "$_rz_cmd" sh "$_rz_mb" </dev/null >/tmp/kinadriod-resize.log 2>&1 &
         else
-            sh /tmp/kinadriod-resize.sh "$_rz_mb" </dev/null >/tmp/kinadriod-resize.log 2>&1 &
+            sh -c "$_rz_cmd" sh "$_rz_mb" </dev/null >/tmp/kinadriod-resize.log 2>&1 &
         fi
     ) </dev/null >/dev/null 2>&1 &
     exit 0

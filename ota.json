@@ -1,7 +1,7 @@
 {
-  "version": "1.2.8",
+  "version": "1.2.9",
   "ota_url_cn": "https://gitee.com/Heather_joyful/kinadriod/raw/main/ota/kinadriod-ota.tar.gz",
-  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.8/kinadriod-v1.2.8-ota.tar.gz",
-  "ota_sha256": "3938903b44c600de48a9d5d94de75357119988ba9d464b55a5040536ca7a2b90",
-  "notes": "控制面板「卸载」升级为「设置」中心：支持卸载应用、卸载 kinadriod、按应用/全局清除缓存（保留登录与书籍）、安卓空间大小调整（-500M/+500M 灰色预变化进度条无损扩缩容）、自定义首页名称；新装默认安卓空间增加 +500MB"
+  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.9/kinadriod-v1.2.9-ota.tar.gz",
+  "ota_sha256": "a990a197f6d5b0045c791a8ce9d12b40b1beb817b40fffbfddbabb7c191fd181",
+  "notes": "修复「自定义首页名称」弹窗因全屏透明遮罩+闪烁光标导致的打字卡顿（改用紧凑不透明窗口，输入大幅提速）；修复「安卓空间大小调整」期间被桌面遮挡进度条假死的问题（立即提示+清屏中文进度条+64位容量计算+持久化 logs/resize.log）"
 }

@@ -7,6 +7,7 @@ import android.content.DialogInterface;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
@@ -386,6 +387,8 @@ final class SettingsDialog {
                         "立即调整",
                         new Runnable() {
                             @Override public void run() {
+                                showBusyNotice(ctx, "正在调整安卓空间",
+                                        "正在安全停止安卓并调整空间至 " + finalMb + " MB...\n请勿断电，屏幕即将切换至进度条。");
                                 KfbBridge.sendCmd("resizesys " + finalMb);
                             }
                         },
@@ -540,6 +543,7 @@ final class SettingsDialog {
         et.setText(curTitle);
         et.setSelection(curTitle.length());
         et.setSingleLine(true);
+        et.setCursorVisible(false);
         et.setTextColor(Color.BLACK);
         et.setHint("kinadriod");
         et.setHintTextColor(Color.rgb(130, 130, 130));
@@ -604,20 +608,25 @@ final class SettingsDialog {
         });
 
         card.addView(body);
-        DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
-        int cardW = Math.round(dm.widthPixels * 0.86f);
-        FrameLayout backdrop = new FrameLayout(ctx);
-        backdrop.setBackgroundColor(Color.argb(40, 0, 0, 0));
-        backdrop.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { dlg.dismiss(); }
-        });
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(
-                cardW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        cp.topMargin = FlatUi.dp(ctx, 72);
-        backdrop.addView(card, cp);
-        dlg.setContentView(backdrop);
+        attachCompactCard(ctx, dlg, card, 0.86f, Gravity.TOP | Gravity.CENTER_HORIZONTAL, FlatUi.dp(ctx, 72));
         dlg.show();
         et.requestFocus();
+    }
+
+    private static void showBusyNotice(Context ctx, String title, String msg) {
+        try {
+            Dialog dlg = createFlatDialog(ctx, 0.84f, false);
+            LinearLayout card = makeDialogCard(ctx, title);
+            TextView tv = new TextView(ctx);
+            tv.setText(msg);
+            tv.setTextColor(Color.BLACK);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            tv.setLineSpacing(FlatUi.dp(ctx, 4), 1.0f);
+            tv.setPadding(FlatUi.dp(ctx, 16), FlatUi.dp(ctx, 18), FlatUi.dp(ctx, 16), FlatUi.dp(ctx, 18));
+            card.addView(tv);
+            attachCompactCard(ctx, dlg, card, 0.84f, Gravity.CENTER, 0);
+            dlg.show();
+        } catch (Throwable ignored) {}
     }
 
     private static String sanitizeTitle(String s) {
@@ -633,7 +642,7 @@ final class SettingsDialog {
         return res;
     }
 
-    // --- Shared Flat E-Ink Dialog Chrome ---
+    // --- Shared Compact Opaque Flat E-Ink Dialog Chrome (zero full-screen alpha-blend!) ---
     private static Dialog createFlatDialog(Context ctx, float widthFraction, boolean cancelOutside) {
         Dialog dlg = new Dialog(ctx, android.R.style.Theme_Translucent_NoTitleBar);
         dlg.setCanceledOnTouchOutside(cancelOutside);
@@ -642,9 +651,9 @@ final class SettingsDialog {
             if (!(ctx instanceof Activity)) {
                 w.setType(WindowManager.LayoutParams.TYPE_SYSTEM_ALERT);
             }
-            w.setBackgroundDrawableResource(android.R.color.transparent);
+            w.setFormat(PixelFormat.OPAQUE);
+            w.setBackgroundDrawableResource(android.R.color.white);
             w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
             WindowManager.LayoutParams lp = w.getAttributes();
             lp.windowAnimations = 0;
             w.setAttributes(lp);
@@ -675,19 +684,24 @@ final class SettingsDialog {
 
     private static void attachCardToDialog(Context ctx, final Dialog dlg, LinearLayout card,
                                            float widthFraction, final boolean cancelOutside) {
+        attachCompactCard(ctx, dlg, card, widthFraction, Gravity.CENTER, 0);
+    }
+
+    private static void attachCompactCard(Context ctx, final Dialog dlg, LinearLayout card,
+                                          float widthFraction, int gravity, int topOffsetPx) {
         DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
         int cardW = Math.round(dm.widthPixels * widthFraction);
-        FrameLayout backdrop = new FrameLayout(ctx);
-        backdrop.setBackgroundColor(Color.argb(40, 0, 0, 0));
-        if (cancelOutside) {
-            backdrop.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { dlg.dismiss(); }
-            });
+        dlg.setContentView(card);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.width = cardW;
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.gravity = gravity;
+            lp.y = topOffsetPx;
+            lp.windowAnimations = 0;
+            w.setAttributes(lp);
         }
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(
-                cardW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        backdrop.addView(card, cp);
-        dlg.setContentView(backdrop);
     }
 
     private static int parseInt(String s, int def) {
