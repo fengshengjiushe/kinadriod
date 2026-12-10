@@ -33,6 +33,7 @@ final class KfbBridge {
     private static final File SETTINGS_FILE = new File(KFB_DIR, "settings");
     private static final File STATUS_FILE = new File(CTL_DIR, "status");
     private static final File OTA_STATE_FILE = new File(CTL_DIR, "ota.state");
+    private static final File OP_STATE_FILE = new File(CTL_DIR, "op.state");
     private static final File CMD_FIFO = new File(CTL_DIR, "cmd");
 
     static final String PKG_WEREAD = "com.tencent.weread.eink";
@@ -56,6 +57,23 @@ final class KfbBridge {
 
     static Map<String, String> readOtaState() {
         return readKv(OTA_STATE_FILE);
+    }
+
+    static Map<String, String> readOpState() {
+        return readKv(OP_STATE_FILE);
+    }
+
+    static String getHomeTitle(Map<String, String> settings) {
+        if (settings != null) {
+            String t = settings.get("HOME_TITLE");
+            if (t != null) {
+                t = t.trim();
+                if (!t.isEmpty() && !"default".equals(t) && !"none".equals(t)) {
+                    return t;
+                }
+            }
+        }
+        return "kinadriod";
     }
 
     static Map<String, String> readStatus(Context ctx) {

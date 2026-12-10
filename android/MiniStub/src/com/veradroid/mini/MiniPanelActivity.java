@@ -215,12 +215,20 @@ public class MiniPanelActivity extends Activity {
                 });
             }
         });
-        TextView btnUninst = FlatUi.makeBtn(this, "卸载", false);
-        FlatUi.attachPressInvert(this, btnUninst);
-        btnUninst.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showUninstallDialog(); }
+        TextView btnSettings = FlatUi.makeBtn(this, "设置", false);
+        FlatUi.attachPressInvert(this, btnSettings);
+        btnSettings.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                SettingsDialog.showMainMenu(MiniPanelActivity.this, new Runnable() {
+                    @Override public void run() {
+                        h.postDelayed(new Runnable() {
+                            @Override public void run() { if (!isFinishing()) { loadState(); refreshUi(); } }
+                        }, 300L);
+                    }
+                });
+            }
         });
-        addEqual(rExtra, btnWifi, btnBt, btnFont, btnSaver, btnUninst);
+        addEqual(rExtra, btnWifi, btnBt, btnFont, btnSaver, btnSettings);
         card.addView(rExtra);
 
         // Row 3: Return to Desktop & Return to Kindle side-by-side (rest white, flash black while pressed)
@@ -311,22 +319,6 @@ public class MiniPanelActivity extends Activity {
         else if ("one".equals(saverMode)) btnSaver.setText("壁纸:单张");
         else btnSaver.setText("壁纸:轮换");
         FlatUi.styleBtn(this, btnSaver, !"kindle".equals(saverMode));
-    }
-
-    private void showUninstallDialog() {
-        if (userApps == null || userApps.isEmpty()) return;
-        final String[] pkgs = userApps.toArray(new String[userApps.size()]);
-        final String[] labels = new String[pkgs.length];
-        for (int i = 0; i < pkgs.length; i++) {
-            labels[i] = KfbBridge.getAppLabel(this, pkgs[i]) + " (" + pkgs[i] + ")";
-        }
-        FlatUi.showFlatListDialog(this, "选择要卸载的应用", labels, -1, new FlatUi.OnItemPickListener() {
-            @Override
-            public void onPick(int which) {
-                KfbBridge.sendCmd("uninstallapp " + pkgs[which]);
-                closePanel();
-            }
-        });
     }
 
     private void setSmooth(int m) {

@@ -16,6 +16,8 @@ rm -f "$SYSTEM_IMG" /mnt/base-us/kinadriod-sys.img /mnt/base-us/veradroid-mini-s
       /mnt/us/documents/VeraDroid-Mini.sh /mnt/base-us/documents/VeraDroid-Mini.sh 2>/dev/null || true
 rm -rf "$SYS" "$VD" "$W" /mnt/base-us/system/veradroid-mini /dev/shm/veradroid-mini \
        /mnt/us/extensions/kinadriod /mnt/base-us/extensions/kinadriod 2>/dev/null || true
+sync 2>/dev/null || true
+( cd / && setsid sh -c 'sleep 3; lipc-set-prop com.lab126.scanner doFullScan 1 >/dev/null 2>&1 || true; rm -f /tmp/kinadriod-uninstall.sh 2>/dev/null || true' </dev/null >/dev/null 2>&1 & )
 echo "kinadriod removed cleanly."
 }
 

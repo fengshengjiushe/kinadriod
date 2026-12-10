@@ -333,12 +333,15 @@ final class QuickPanelOverlay {
                 });
             }
         });
-        TextView btnUninst = FlatUi.makeBtn(appCtx, "卸载", false);
-        FlatUi.attachPressInvert(appCtx, btnUninst);
-        btnUninst.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showUninstallDialog(); }
+        TextView btnSettings = FlatUi.makeBtn(appCtx, "设置", false);
+        FlatUi.attachPressInvert(appCtx, btnSettings);
+        btnSettings.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dismiss();
+                SettingsDialog.showMainMenu(appCtx, null);
+            }
         });
-        addEqual(rExtra, btnWifi, btnBt, btnAnim, btnFont, btnSaver, btnUninst);
+        addEqual(rExtra, btnWifi, btnBt, btnAnim, btnFont, btnSaver, btnSettings);
         card.addView(rExtra);
 
         // Row 3: Home & Return to Kindle
@@ -492,23 +495,6 @@ final class QuickPanelOverlay {
         else if ("one".equals(saverMode)) btnSaver.setText("壁纸:单张");
         else btnSaver.setText("壁纸:轮换");
         FlatUi.styleBtn(appCtx, btnSaver, !"kindle".equals(saverMode));
-    }
-
-    private static void showUninstallDialog() {
-        List<String> userApps = KfbBridge.getInstalledUserApps(appCtx);
-        if (userApps == null || userApps.isEmpty()) return;
-        final String[] pkgs = userApps.toArray(new String[userApps.size()]);
-        final String[] labels = new String[pkgs.length];
-        for (int i = 0; i < pkgs.length; i++) {
-            labels[i] = KfbBridge.getAppLabel(appCtx, pkgs[i]) + " (" + pkgs[i] + ")";
-        }
-        FlatUi.showFlatListDialog(appCtx, "选择要卸载的应用", labels, -1, new FlatUi.OnItemPickListener() {
-            @Override
-            public void onPick(int which) {
-                KfbBridge.sendCmd("uninstallapp " + pkgs[which]);
-                dismiss();
-            }
-        });
     }
 
     private static void setSmooth(int m) {

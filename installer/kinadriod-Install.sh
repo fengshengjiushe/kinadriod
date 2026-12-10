@@ -14,7 +14,7 @@ VD=/mnt/base-us/kinadriod
 SYS=/mnt/base-us/system/kinadriod
 SYSTEM_IMG=$VD/kinadriod-sys.img
 W=/dev/shm/kinadriod
-KIN_VER=1.2.7
+KIN_VER=1.2.8
 SCRIPT_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd || echo /mnt/us/documents)
 
 kin_install_main() {
@@ -178,9 +178,11 @@ _free_kb=$(df -Pk /mnt/base-us 2>/dev/null | awk 'NR==2{print $4; exit}')
 [ -n "$_free_kb" ] || _free_kb=$(df -k /mnt/base-us 2>/dev/null | awk 'NR==2{print $4; exit}')
 _free_mb=$(( ${_free_kb:-0} / 1024 ))
 if [ "$_free_mb" -ge 3000 ]; then
-    KIN_IMG_MB=1280
+    KIN_IMG_MB=1780
+elif [ "$_free_mb" -ge 2000 ]; then
+    KIN_IMG_MB=1460
 elif [ "$_free_mb" -ge 1500 ]; then
-    KIN_IMG_MB=960
+    KIN_IMG_MB=1152
 else
     KIN_IMG_MB=832
 fi

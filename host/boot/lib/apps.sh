@@ -583,6 +583,125 @@ do_restart() {
     ) </dev/null >/dev/null 2>&1 &
     exit 0
 }
+
+op_state_set() {
+    [ -d "$X/ctl" ] || return 0
+    _op_tmp="$X/ctl/op.state.tmp.$$"
+    {
+        for _kv in "$@"; do
+            printf '%s\n' "$_kv"
+        done
+    } > "$_op_tmp" 2>/dev/null \
+        && chmod 644 "$_op_tmp" 2>/dev/null \
+        && mv -f "$_op_tmp" "$X/ctl/op.state" 2>/dev/null \
+        || rm -f "$_op_tmp" 2>/dev/null
+}
+
+_dir_kb() {
+    _dk_sum=0
+    for _dk_p in "$@"; do
+        [ -d "$_dk_p" ] || continue
+        _dk_v=$(du -sk "$_dk_p" 2>/dev/null | awk '{print $1+0; exit}')
+        _dk_sum=$((_dk_sum + ${_dk_v:-0}))
+    done
+    echo "$_dk_sum"
+}
+
+_fmt_kb() {
+    awk -v k="${1:-0}" 'BEGIN { if (k >= 1024) printf "%.1f MB", k / 1024.0; else printf "%d KB", k }'
+}
+
+clear_cache_action() {
+    _cc_nonce=${1:-0}
+    _cc_target=${2:-all}
+    op_state_set "nonce=$_cc_nonce" "state=running" "msg=正在清理缓存，请稍候..."
+    _cc_freed_kb=0
+    if [ "$_cc_target" = "all" ]; then
+        _df0=$(df -Pk "$SYS" 2>/dev/null | awk 'NR==2{print $3+0; exit}')
+        _host_kb0=$(_dir_kb "$VD/tmp")
+        for _pkg in $(list_user_apps); do
+            [ -n "$_pkg" ] || continue
+            rm -rf "$SYS/data/data/$_pkg/cache"/* "$SYS/data/data/$_pkg/code_cache"/* \
+                   "$SYS/data/media/0/Android/data/$_pkg/cache"/* 2>/dev/null || true
+        done
+        rm -rf "$SYS/data/anr"/* "$SYS/data/tombstones"/* "$SYS/data/local/tmp"/*.apk \
+               "$SYS/cache"/* "$VD/tmp"/* 2>/dev/null || true
+        for _lf in "$VD/logs"/*.log; do
+            [ -f "$_lf" ] || continue
+            case "$(basename "$_lf")" in battery.log) continue ;; esac
+            rm -f "$_lf" 2>/dev/null || true
+        done
+        adb_sh_t 10 "pm trim-caches 512M" >/dev/null 2>&1 || true
+        sync 2>/dev/null || true
+        _df1=$(df -Pk "$SYS" 2>/dev/null | awk 'NR==2{print $3+0; exit}')
+        _host_kb1=$(_dir_kb "$VD/tmp")
+        _d_sys=$(( ${_df0:-0} - ${_df1:-0} )); [ "$_d_sys" -lt 0 ] && _d_sys=0
+        _d_host=$(( ${_host_kb0:-0} - ${_host_kb1:-0} )); [ "$_d_host" -lt 0 ] && _d_host=0
+        _cc_freed_kb=$((_d_sys + _d_host))
+        _fmt=$(_fmt_kb "$_cc_freed_kb")
+        t "apps: cleared all caches (freed $_fmt)"
+        status_write
+        op_state_set "nonce=$_cc_nonce" "state=done" "msg=已清除 kinadriod 全部缓存，释放 $_fmt（登录与书籍数据完好保留）"
+    else
+        case "$_cc_target" in ''|*[!A-Za-z0-9_.]*)
+            op_state_set "nonce=$_cc_nonce" "state=error" "msg=应用包名无效"
+            return 1 ;;
+        esac
+        _d1="$SYS/data/data/$_cc_target/cache"
+        _d2="$SYS/data/data/$_cc_target/code_cache"
+        _d3="$SYS/data/media/0/Android/data/$_cc_target/cache"
+        _kb0=$(_dir_kb "$_d1" "$_d2" "$_d3")
+        rm -rf "$_d1"/* "$_d2"/* "$_d3"/* 2>/dev/null || true
+        sync 2>/dev/null || true
+        _kb1=$(_dir_kb "$_d1" "$_d2" "$_d3")
+        _cc_freed_kb=$(( ${_kb0:-0} - ${_kb1:-0} ))
+        [ "$_cc_freed_kb" -lt 0 ] && _cc_freed_kb=0
+        _fmt=$(_fmt_kb "$_cc_freed_kb")
+        t "apps: cleared cache for $_cc_target (freed $_fmt)"
+        status_write
+        op_state_set "nonce=$_cc_nonce" "state=done" "msg=已清除缓存，释放 $_fmt（账号与阅读数据已保留）"
+    fi
+}
+
+do_uninstall_kinadriod() {
+    t "uninstall kinadriod requested"
+    cp -f "$VD/boot/uninstall.sh" /tmp/kinadriod-uninstall.sh 2>/dev/null || return 1
+    chmod 755 /tmp/kinadriod-uninstall.sh 2>/dev/null || true
+    log_release
+    (
+        cd /
+        for _fd in $(ls /proc/$$/fd 2>/dev/null); do
+            case "$_fd" in 0|1|2|*[!0-9]*) ;; *) eval "exec $_fd>&-" 2>/dev/null || true ;; esac
+        done
+        if command -v setsid >/dev/null 2>&1; then
+            setsid sh /tmp/kinadriod-uninstall.sh </dev/null >/tmp/kinadriod-uninstall.log 2>&1 &
+        else
+            sh /tmp/kinadriod-uninstall.sh </dev/null >/tmp/kinadriod-uninstall.log 2>&1 &
+        fi
+    ) </dev/null >/dev/null 2>&1 &
+    exit 0
+}
+
+do_resize_sys() {
+    _rz_mb=$1
+    case "$_rz_mb" in ''|*[!0-9]*) return 1 ;; esac
+    t "resize system image requested -> ${_rz_mb}MB"
+    cp -f "$VD/boot/resize.sh" /tmp/kinadriod-resize.sh 2>/dev/null || return 1
+    chmod 755 /tmp/kinadriod-resize.sh 2>/dev/null || true
+    log_release
+    (
+        cd /
+        for _fd in $(ls /proc/$$/fd 2>/dev/null); do
+            case "$_fd" in 0|1|2|*[!0-9]*) ;; *) eval "exec $_fd>&-" 2>/dev/null || true ;; esac
+        done
+        if command -v setsid >/dev/null 2>&1; then
+            setsid sh /tmp/kinadriod-resize.sh "$_rz_mb" </dev/null >/tmp/kinadriod-resize.log 2>&1 &
+        else
+            sh /tmp/kinadriod-resize.sh "$_rz_mb" </dev/null >/tmp/kinadriod-resize.log 2>&1 &
+        fi
+    ) </dev/null >/dev/null 2>&1 &
+    exit 0
+}
 do_exit() {
     touch "$W/exit.ack" 2>/dev/null
     mkdir "$W/exiting" 2>/dev/null || return 0
@@ -722,6 +841,17 @@ cmd_listen() {
                       sync_dual_apps
                       status_write
                       t "apps: uninstalled $_arg" ) </dev/null >>"$LOG" 2>&1 3>&- & ;;
+                esac ;;
+            uninstallkinadriod)
+                ( do_uninstall_kinadriod ) </dev/null >>"$LOG" 2>&1 3>&- & ;;
+            clearcache)
+                _cc_n=${_arg%% *}
+                _cc_t=${_arg#* }
+                [ "$_cc_t" = "$_cc_n" ] && _cc_t=all
+                ( clear_cache_action "$_cc_n" "$_cc_t" ) </dev/null >>"$LOG" 2>&1 3>&- & ;;
+            resizesys)
+                case "$_arg" in ''|*[!0-9]*) ;; *)
+                    ( do_resize_sys "$_arg" ) </dev/null >>"$LOG" 2>&1 3>&- & ;;
                 esac ;;
             scanapks)
                 ( install_pending_apks; status_write ) </dev/null >>"$LOG" 2>&1 3>&- & ;;

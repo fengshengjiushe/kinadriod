@@ -20,7 +20,16 @@ status_write() {
     _bt=0; [ "$_hasbt" = 1 ] && _bt=$(bt_state)
     _inv=$(sed -n 's/^KFB_INVERT=//p' "$X/settings" 2>/dev/null)
     _mem=$(awk '/^MemAvailable:/{a=$2} /^MemFree:/{f=$2} /^Cached:/{c=$2} END{print int((a ? a : f + c) / 1024)}' /proc/meminfo 2>/dev/null)
-    _disk=$(df -Pk "$SYS" 2>/dev/null | awk 'NR==2{print int($4/1024); exit}')
+    _df_sys=$(df -Pk "$SYS" 2>/dev/null | awk 'NR==2{print int($2/1024), int($3/1024), int($4/1024); exit}')
+    set -- ${_df_sys:-0 0 0}
+    _disktot=${1:-0}; _diskused=${2:-0}; _disk=${3:-0}
+    _hostfree=$(df -Pk /mnt/base-us 2>/dev/null | awk 'NR==2{print int($4/1024); exit}')
+    _imgsz=0
+    if [ -f "$SYSTEM_IMG" ]; then
+        _imgb=$(wc -c < "$SYSTEM_IMG" 2>/dev/null || echo 0)
+        _imgsz=$(( ${_imgb:-0} / 1048576 ))
+    fi
+    [ "${_imgsz:-0}" -gt 0 ] || _imgsz=$_disktot
     _vd_uniq _su
     {
         echo "battery=${_bat:-0}"
@@ -40,10 +49,14 @@ status_write() {
         echo "kindleui=$(kindle_ui_mode)"
         echo "memfree_mb=${_mem:-0}"
         echo "diskfree_mb=${_disk:-0}"
+        echo "diskused_mb=${_diskused:-0}"
+        echo "disktotal_mb=${_disktot:-0}"
+        echo "imgsize_mb=${_imgsz:-0}"
+        echo "hostfree_mb=${_hostfree:-0}"
         echo "turbo=1"
         echo "minibuild=ultra-2app"
         _kv=$(tr -d ' \r\n' < "$VD/version" 2>/dev/null || true)
-        echo "version=${_kv:-1.2.7}"
+        echo "version=${_kv:-1.2.8}"
         echo "model=${MODEL_SUB:-kv}"
         echo "app1=${APP_1:-}"
         echo "app2=${APP_2:-}"

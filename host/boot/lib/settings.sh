@@ -98,6 +98,7 @@ settings_defaults() {
     SAVER_ONE=
     KFB_SAVER_TRANS=1
     HUD_CORNER=1
+    HOME_TITLE=
 }
 
 lowmem_ram() {
@@ -274,6 +275,7 @@ settings_publish() {
         echo "SYSTEM_FONT=${SYSTEM_FONT:-}"
         echo "SYSTEM_FONT_LIVE=$(cat "$W/sysfont/android" 2>/dev/null)"
         echo "SAVER_ONE=${SAVER_ONE:-}"
+        echo "HOME_TITLE=${HOME_TITLE:-}"
         echo "PAGE_KEYS_HW=$([ -n "${PAGE_KEYS:-}" ] && echo 1 || echo 0)"
         echo "ACCEL_HW=0"
     } > "$_spt" && mv -f "$_spt" "$X/settings" || rm -f "$_spt"
@@ -364,6 +366,14 @@ settings_apply() {
                         *[\'\"\$\`\\\/]*) ;;
                         *)
                             vd_conf_set "$SYS/settings.conf" SAVER_ONE "'$_v'" ;;
+                    esac ;;
+                HOME_TITLE)
+                    case "$_v" in
+                        ''|default|none|kinadriod)
+                            vd_conf_set "$SYS/settings.conf" HOME_TITLE ;;
+                        *[\'\"\$\`\\]*) ;;
+                        *)
+                            [ "${#_v}" -le 64 ] && vd_conf_set "$SYS/settings.conf" HOME_TITLE "'$_v'" ;;
                     esac ;;
             esac
         done < "$_sf"

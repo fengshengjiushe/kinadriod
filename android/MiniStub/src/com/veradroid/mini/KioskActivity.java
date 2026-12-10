@@ -26,6 +26,7 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -45,6 +46,8 @@ public class KioskActivity extends Activity {
     private static final File STAGING_APK = new File("/data/local/tmp/vdinst.apk");
     private static final File AOT_BUSY_FILE = new File("/dev/kfb/ctl/aot.busy");
 
+    private static WeakReference<KioskActivity> activeRef;
+
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private BroadcastReceiver mUnlockReceiver;
 
@@ -55,6 +58,8 @@ public class KioskActivity extends Activity {
     private TextView btnWifi;
     private TextView btnFont;
     private TextView btnSaver;
+
+    private String homeTitle = "kinadriod";
 
     private int lightLevel = 0;
     private int lightMax = 24;
@@ -91,6 +96,7 @@ public class KioskActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        activeRef = new WeakReference<KioskActivity>(this);
         CornerHud.setOnDesktop(this, true);
         KfbBridge.writeFg("com.veradroid.mini");
         KfbBridge.sendCmd("status");
@@ -318,6 +324,21 @@ public class KioskActivity extends Activity {
         setContentView(root);
     }
 
+    static void notifyTitleChanged(final String newTitle) {
+        final WeakReference<KioskActivity> ref = activeRef;
+        final KioskActivity act = ref != null ? ref.get() : null;
+        if (act == null || act.isFinishing()) return;
+        act.mHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (act.isFinishing() || act.txtClock == null) return;
+                act.homeTitle = (newTitle != null && !newTitle.trim().isEmpty()) ? newTitle.trim() : "kinadriod";
+                String timeStr = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
+                act.txtClock.setText(act.homeTitle + "  " + timeStr);
+            }
+        });
+    }
+
     private void refreshAll() {
         String timeStr = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
         Map<String, String> st = KfbBridge.readStatus(this);
@@ -326,7 +347,8 @@ public class KioskActivity extends Activity {
         String bat = st.get("battery");
         String mem = st.get("memfree_mb");
         String disk = st.get("diskfree_mb");
-        txtClock.setText("kinadriod  " + timeStr);
+        homeTitle = KfbBridge.getHomeTitle(set);
+        txtClock.setText(homeTitle + "  " + timeStr);
         txtMeta.setText("电量 " + (bat != null ? bat : "?") + "%  ·  空余内存 "
                 + (mem != null ? mem : "?") + "MB  ·  剩余空间 " + (disk != null ? disk : "?") + "MB");
 

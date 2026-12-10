@@ -1,7 +1,7 @@
 {
-  "version": "1.2.7",
+  "version": "1.2.8",
   "ota_url_cn": "https://gitee.com/Heather_joyful/kinadriod/raw/main/ota/kinadriod-ota.tar.gz",
-  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.7/kinadriod-v1.2.7-ota.tar.gz",
-  "ota_sha256": "f13f24a5e672fcf84c25ce7f2cba548161f3cbf09f057feb1aaa36db29d6ad52",
-  "notes": "修复在线更新(OTA)最后一步自动重启时提示「系统镜像挂载失败」的 bug（热重启无缝复用已挂载镜像 + setsid 脱离句柄 + 失败自动恢复 Kindle 界面），旧版本升级本版即可一次自动重启成功"
+  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.8/kinadriod-v1.2.8-ota.tar.gz",
+  "ota_sha256": "3938903b44c600de48a9d5d94de75357119988ba9d464b55a5040536ca7a2b90",
+  "notes": "控制面板「卸载」升级为「设置」中心：支持卸载应用、卸载 kinadriod、按应用/全局清除缓存（保留登录与书籍）、安卓空间大小调整（-500M/+500M 灰色预变化进度条无损扩缩容）、自定义首页名称；新装默认安卓空间增加 +500MB"
 }

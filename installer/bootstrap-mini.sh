@@ -400,9 +400,13 @@ UPDATE_MODE=0
 _free_kb=$(df -k /mnt/base-us | awk 'NR==2{print $4}')
 _free_mb=$(( ${_free_kb:-0} / 1024 ))
 if [ "$MINI_IMG_MB" = "auto" ]; then
-    # Sized cleanly for Ultra-Slim Micro-AOSP (~220 MB) + 2 apps (~150 MB APKs + ~200 MB data) + 128 MB swapfile
-    if [ "$_free_mb" -ge 1600 ]; then
-        MINI_IMG_MB=960
+    # Sized cleanly for Ultra-Slim Micro-AOSP + user apps + +500M headroom
+    if [ "$_free_mb" -ge 3000 ]; then
+        MINI_IMG_MB=1780
+    elif [ "$_free_mb" -ge 2000 ]; then
+        MINI_IMG_MB=1460
+    elif [ "$_free_mb" -ge 1500 ]; then
+        MINI_IMG_MB=1152
     else
         MINI_IMG_MB=832
     fi
