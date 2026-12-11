@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Minimal Kindle UI pause/stop/restore (supports KV 5.13 soft-float vdkaf-sf & newer armhf Kindles)
 FWD=$W/fw
-FW_BASE="mtp stored webreader kfxreader kfxview todo tmd rcm archive scanner stackdumpd phd dcm whisperd fastmetrics"
+FW_BASE="mtp stored webreader kfxreader kfxview todo tmd rcm archive scanner stackdumpd"
 PM_PENDING=/var/local/platform-metrics/pending-notifications
 
 pm_pending_guard() {
@@ -133,6 +133,14 @@ launcher_ensure() {
         [ -d "$_d" ] && [ ! -f "$_d/kinadriod.sh" ] && \
             cp -f "$VD/entries/kinadriod.sh" "$_d/kinadriod.sh" 2>/dev/null && chmod 755 "$_d/kinadriod.sh" 2>/dev/null
     done
+    _le_f="/mnt/us/documents/kinadriod.sh"
+    [ -f "$_le_f" ] || return 0
+    if command -v sqlite3 >/dev/null 2>&1 && [ -f /var/local/cc.db ]; then
+        _le_n=$(sqlite3 /var/local/cc.db "select count(*) from Entries where p_location='$_le_f'" 2>/dev/null)
+        [ -n "$_le_n" ] && [ "$_le_n" -gt 0 ] 2>/dev/null && return 0
+    fi
+    # Single-file rescan ONLY (NEVER doFullScan, which re-scans /mnt/us/fonts and risks bookshelf catalog races!)
+    lipc-set-prop com.lab126.scanner reScanFile "$_le_f" >/dev/null 2>&1 || true
 }
 
 framework_start() {
@@ -217,11 +225,7 @@ framework_start() {
     fi
     [ -f "$FWD/core_pattern" ] && cat "$FWD/core_pattern" > /proc/sys/kernel/core_pattern 2>/dev/null
     rm -rf "$FWD"
-    # Trigger delayed bookshelf rescan so KPPMainApp never hides kinadriod.sh after returning to Kindle
-    if [ -f /etc/upstart/kppmainapp.conf ]; then
-        ( cd / && setsid sh -c 'sleep 8; [ -f /mnt/us/documents/kinadriod.sh ] && touch /mnt/us/documents/kinadriod.sh >/dev/null 2>&1 || true; lipc-set-prop com.lab126.scanner doFullScan 1 >/dev/null 2>&1 || true; sleep 12; lipc-set-prop com.lab126.scanner doFullScan 1 >/dev/null 2>&1 || true' </dev/null >/dev/null 2>&1 & )
-    else
-        ( cd / && setsid sh -c 'sleep 3; lipc-set-prop com.lab126.scanner doFullScan 1 >/dev/null 2>&1 || true' </dev/null >/dev/null 2>&1 & )
-    fi
+    # Only re-index the single kinadriod.sh entry if missing in cc.db (NEVER call doFullScan 1!)
+    ( cd / && setsid sh -c 'sleep 10; [ -f "$1" ] || exit 0; if command -v sqlite3 >/dev/null 2>&1 && [ -f /var/local/cc.db ]; then _n=$(sqlite3 /var/local/cc.db "$2" 2>/dev/null); [ -n "$_n" ] && [ "$_n" -gt 0 ] 2>/dev/null && exit 0; fi; lipc-set-prop com.lab126.scanner reScanFile "$1" >/dev/null 2>&1 || true' sh "/mnt/us/documents/kinadriod.sh" "select count(*) from Entries where p_location='/mnt/us/documents/kinadriod.sh'" </dev/null >/dev/null 2>&1 & )
     t "fw: kindle ui resumed"
 }

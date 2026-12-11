@@ -1,7 +1,7 @@
 {
-  "version": "1.2.11",
+  "version": "1.2.12",
   "ota_url_cn": "https://gitee.com/Heather_joyful/kinadriod/raw/main/ota/kinadriod-ota.tar.gz",
-  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.11/kinadriod-v1.2.11-ota.tar.gz",
-  "ota_sha256": "12d0b9afcdf6a6f7be93451035c5040f603d0cfe83c33b5d5362ad303461b782",
-  "notes": "新增打字极速不闪屏模式（自动启用 MONO 128 + MAXDEFER 0 + FAST 原生快刷 + 临时满频加速拼音，关闭输入框自动收起键盘并全屏清残影恢复清晰画质，0 额外待机/阅读耗电）；强化 KV 等老机型「极速」档位响应"
+  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.12/kinadriod-v1.2.12-ota.tar.gz",
+  "ota_sha256": "6a9c8dcc20924e1dab86be8b9869ee185ff962c7f25005809b708d795abb4309",
+  "notes": "重要修复：移除退出返回 Kindle 时的 doFullScan 全库扫描，改用上游 cc.db 检查 + reScanFile 单文件精准索引（彻底解决退出后频繁触发字体重建/更新及书架书籍偶发隐藏的问题）；同步还原上游安全服务列表，不再触碰 fastmetrics"
 }
