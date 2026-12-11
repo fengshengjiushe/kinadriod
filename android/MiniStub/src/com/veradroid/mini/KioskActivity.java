@@ -21,6 +21,9 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.UserManager;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.RelativeSizeSpan;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -209,6 +212,27 @@ public class KioskActivity extends Activity {
         }, 260L);
     }
 
+    private static float uiScale(Context ctx) {
+        DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+        float wDp = dm.widthPixels / Math.max(1f, dm.density);
+        // Baseline: KV 1072px @ 300dpi (~572dp) -> 1.0x; KC 1264px @ 300dpi (~674dp) -> 1.18x (immune to FONT_SCALE!)
+        return Math.max(0.92f, Math.min(1.30f, wDp / 572f));
+    }
+
+    private static int uiDp(Context ctx, float baseDp) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, baseDp * uiScale(ctx), ctx.getResources().getDisplayMetrics()));
+    }
+
+    private static float uiPx(Context ctx, float baseDp) {
+        return TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, baseDp * uiScale(ctx), ctx.getResources().getDisplayMetrics());
+    }
+
+    private static void setUiTextSize(TextView tv, float baseDp) {
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, baseDp * uiScale(tv.getContext()));
+    }
+
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.WHITE);
@@ -242,7 +266,7 @@ public class KioskActivity extends Activity {
         txtTitle = new TextView(this);
         txtTitle.setText("kinadriod");
         txtTitle.setTextColor(Color.BLACK);
-        txtTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        setUiTextSize(txtTitle, 18.5f);
         txtTitle.setTypeface(Typeface.DEFAULT_BOLD);
         txtTitle.getPaint().setFakeBoldText(true);
         txtTitle.setSingleLine(true);
@@ -251,7 +275,7 @@ public class KioskActivity extends Activity {
         txtBattery = new TextView(this);
         txtBattery.setText("");
         txtBattery.setTextColor(Color.rgb(50, 50, 50));
-        txtBattery.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        setUiTextSize(txtBattery, 12.5f);
         txtBattery.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         LinearLayout.LayoutParams batLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -261,7 +285,7 @@ public class KioskActivity extends Activity {
 
         txtMeta = new TextView(this);
         txtMeta.setTextColor(Color.rgb(50, 50, 50));
-        txtMeta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        setUiTextSize(txtMeta, 11f);
         txtMeta.setSingleLine(true);
         LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -330,13 +354,13 @@ public class KioskActivity extends Activity {
         box.setPadding(FlatUi.dp(this, 7), FlatUi.dp(this, 4), FlatUi.dp(this, 7), FlatUi.dp(this, 4));
 
         final FlatUi.HeaderIconView iv = new FlatUi.HeaderIconView(this, iconKind);
-        int sz = FlatUi.dp(this, 22);
+        int sz = uiDp(this, 22);
         box.addView(iv, new LinearLayout.LayoutParams(sz, sz));
 
         final TextView tv = new TextView(this);
         tv.setText(label);
         tv.setTextColor(Color.BLACK);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        setUiTextSize(tv, 10f);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.getPaint().setFakeBoldText(true);
         tv.setSingleLine(true);
@@ -386,14 +410,14 @@ public class KioskActivity extends Activity {
         txtAllAppsHeader = new TextView(this);
         txtAllAppsHeader.setText("全部应用");
         txtAllAppsHeader.setTextColor(Color.BLACK);
-        txtAllAppsHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        setUiTextSize(txtAllAppsHeader, 17.5f);
         txtAllAppsHeader.setTypeface(Typeface.DEFAULT_BOLD);
         txtAllAppsHeader.getPaint().setFakeBoldText(true);
         hdr.addView(txtAllAppsHeader, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
 
         TextView btnBack = FlatUi.makeBtn(this, "返回首页", false);
         FlatUi.attachPressInvert(this, btnBack);
-        btnBack.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        setUiTextSize(btnBack, 13.5f);
         btnBack.setPadding(FlatUi.dp(this, 12), FlatUi.dp(this, 6), FlatUi.dp(this, 12), FlatUi.dp(this, 6));
         btnBack.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { allAppsOverlay.setVisibility(View.GONE); }
@@ -418,7 +442,7 @@ public class KioskActivity extends Activity {
         TextView hint = new TextView(this);
         hint.setText("放入 kinadriod/apks/ 文件夹的 APK 会自动安装并显示在此处");
         hint.setTextColor(Color.rgb(90, 90, 90));
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        setUiTextSize(hint, 11.5f);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(0, FlatUi.dp(this, 10), 0, 0);
         allAppsOverlay.addView(hint);
@@ -667,9 +691,9 @@ public class KioskActivity extends Activity {
         }
 
         DisplayMetrics dm = getResources().getDisplayMetrics();
-        int topCardH = Math.max(FlatUi.dp(this, 240), Math.min(FlatUi.dp(this, 340), Math.round(dm.heightPixels * 0.37f)));
-        int clockCardH = Math.max(FlatUi.dp(this, 146), Math.min(FlatUi.dp(this, 182), Math.round(dm.heightPixels * 0.215f)));
-        int soloCardH = Math.max(FlatUi.dp(this, 130), Math.min(FlatUi.dp(this, 168), Math.round(dm.heightPixels * 0.195f)));
+        int topCardH = Math.max(uiDp(this, 240), Math.min(uiDp(this, 340), Math.round(dm.heightPixels * 0.37f)));
+        int clockCardH = Math.max(uiDp(this, 148), Math.min(uiDp(this, 200), Math.round(dm.heightPixels * 0.215f)));
+        int soloCardH = Math.max(uiDp(this, 132), Math.min(uiDp(this, 180), Math.round(dm.heightPixels * 0.195f)));
         int minGapPx = FlatUi.dp(this, 10);
         int added = 0;
 
@@ -731,7 +755,7 @@ public class KioskActivity extends Activity {
         TextView tvTitle = new TextView(this);
         tvTitle.setText(lastReadPkg != null && !lastReadPkg.isEmpty() ? (appName + " · 继续阅读") : "点右上角「应用」或放入 APK");
         tvTitle.setTextColor(Color.rgb(17, 17, 17));
-        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        setUiTextSize(tvTitle, 14.5f);
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
         tvTitle.getPaint().setFakeBoldText(true);
         tvTitle.setGravity(Gravity.CENTER);
@@ -772,14 +796,14 @@ public class KioskActivity extends Activity {
         TextView lLab = new TextView(this);
         lLab.setText("最近打开");
         lLab.setTextColor(Color.BLACK);
-        lLab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        setUiTextSize(lLab, 11f);
         lLab.setTypeface(Typeface.DEFAULT_BOLD);
         lHdr.addView(lLab, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
         TextView lTag = new TextView(this);
         lTag.setText("继续");
         lTag.setTextColor(Color.WHITE);
         lTag.setBackgroundColor(Color.BLACK);
-        lTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        setUiTextSize(lTag, 9.5f);
         lTag.setTypeface(Typeface.DEFAULT_BOLD);
         lTag.setPadding(FlatUi.dp(this, 4), FlatUi.dp(this, 1), FlatUi.dp(this, 4), FlatUi.dp(this, 1));
         lHdr.addView(lTag);
@@ -795,7 +819,7 @@ public class KioskActivity extends Activity {
         TextView lApp = new TextView(this);
         lApp.setText((lastReadPkg != null && !lastReadPkg.isEmpty()) ? KfbBridge.getAppLabel(this, lastReadPkg) : "无");
         lApp.setTextColor(Color.BLACK);
-        lApp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        setUiTextSize(lApp, 11.5f);
         lApp.setTypeface(Typeface.DEFAULT_BOLD);
         lApp.setGravity(Gravity.CENTER);
         lApp.setSingleLine(true);
@@ -820,13 +844,13 @@ public class KioskActivity extends Activity {
         TextView rLab = new TextView(this);
         rLab.setText("全部应用");
         rLab.setTextColor(Color.BLACK);
-        rLab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        setUiTextSize(rLab, 11f);
         rLab.setTypeface(Typeface.DEFAULT_BOLD);
         rHdr.addView(rLab, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
         TextView rCnt = new TextView(this);
         rCnt.setText(apps.size() + " 项");
         rCnt.setTextColor(Color.rgb(80, 80, 80));
-        rCnt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        setUiTextSize(rCnt, 10.5f);
         rHdr.addView(rCnt);
         right.addView(rHdr);
 
@@ -870,15 +894,23 @@ public class KioskActivity extends Activity {
 
         TextView tvL = new TextView(this);
         tvL.setText(label);
-        tvL.setTextColor(Color.rgb(68, 68, 68));
-        tvL.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        tvL.setTextColor(Color.rgb(82, 82, 82));
+        setUiTextSize(tvL, 11f);
         tvL.setGravity(Gravity.CENTER);
         col.addView(tvL);
 
         TextView tvV = new TextView(this);
-        tvV.setText(val);
+        // Make numeric duration prominent (22dp bold) and unit compact (0.56x) for clear visual hierarchy
+        int spIdx = val != null ? val.indexOf(' ') : -1;
+        if (spIdx > 0 && spIdx < val.length() - 1) {
+            SpannableString ss = new SpannableString(val);
+            ss.setSpan(new RelativeSizeSpan(0.56f), spIdx, val.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            tvV.setText(ss);
+        } else {
+            tvV.setText(val);
+        }
         tvV.setTextColor(Color.rgb(17, 17, 17));
-        tvV.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        setUiTextSize(tvV, 22f);
         tvV.setTypeface(Typeface.DEFAULT_BOLD);
         tvV.getPaint().setFakeBoldText(true);
         tvV.setGravity(Gravity.CENTER);
@@ -911,7 +943,7 @@ public class KioskActivity extends Activity {
 
         liveClockDigits = new TextView(this);
         liveClockDigits.setTextColor(Color.rgb(17, 17, 17));
-        liveClockDigits.setTextSize(TypedValue.COMPLEX_UNIT_SP, 36);
+        setUiTextSize(liveClockDigits, 38f);
         liveClockDigits.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         liveClockDigits.getPaint().setFakeBoldText(true);
         liveClockDigits.setIncludeFontPadding(false);
@@ -920,7 +952,7 @@ public class KioskActivity extends Activity {
 
         liveClockDate = new TextView(this);
         liveClockDate.setTextColor(Color.rgb(17, 17, 17));
-        liveClockDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        setUiTextSize(liveClockDate, 13f);
         liveClockDate.setTypeface(Typeface.DEFAULT_BOLD);
         liveClockDate.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
@@ -930,7 +962,7 @@ public class KioskActivity extends Activity {
 
         liveClockYearMonth = new TextView(this);
         liveClockYearMonth.setTextColor(Color.rgb(75, 75, 75));
-        liveClockYearMonth.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        setUiTextSize(liveClockYearMonth, 11f);
         liveClockYearMonth.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams ylp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -967,7 +999,7 @@ public class KioskActivity extends Activity {
 
         liveSoloDigits = new TextView(this);
         liveSoloDigits.setTextColor(Color.rgb(17, 17, 17));
-        liveSoloDigits.setTextSize(TypedValue.COMPLEX_UNIT_SP, 48);
+        setUiTextSize(liveSoloDigits, 50f);
         liveSoloDigits.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         liveSoloDigits.getPaint().setFakeBoldText(true);
         liveSoloDigits.setIncludeFontPadding(false);
@@ -983,7 +1015,7 @@ public class KioskActivity extends Activity {
 
         liveSoloDate = new TextView(this);
         liveSoloDate.setTextColor(Color.rgb(34, 34, 34));
-        liveSoloDate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        setUiTextSize(liveSoloDate, 13.5f);
         liveSoloDate.setTypeface(Typeface.DEFAULT_BOLD);
         liveSoloDate.setGravity(Gravity.CENTER);
         card.addView(liveSoloDate);
@@ -1001,7 +1033,7 @@ public class KioskActivity extends Activity {
 
         liveMottoText = new TextView(this);
         liveMottoText.setTextColor(Color.rgb(17, 17, 17));
-        liveMottoText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        setUiTextSize(liveMottoText, 17f);
         liveMottoText.setTypeface(Typeface.DEFAULT_BOLD);
         liveMottoText.getPaint().setFakeBoldText(true);
         liveMottoText.setGravity(Gravity.CENTER);
@@ -1009,7 +1041,7 @@ public class KioskActivity extends Activity {
 
         liveMottoAuthor = new TextView(this);
         liveMottoAuthor.setTextColor(Color.rgb(85, 85, 85));
-        liveMottoAuthor.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        setUiTextSize(liveMottoAuthor, 10.5f);
         liveMottoAuthor.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -1115,7 +1147,7 @@ public class KioskActivity extends Activity {
         final TextView title = new TextView(this);
         title.setText(KfbBridge.getAppLabel(this, pkg));
         title.setTextColor(Color.BLACK);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, closeOverlay ? 12.5f : 11);
+        setUiTextSize(title, closeOverlay ? 13f : 11.5f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.getPaint().setFakeBoldText(true);
         title.setGravity(Gravity.CENTER);
@@ -1376,12 +1408,12 @@ public class KioskActivity extends Activity {
             DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
 
             pHead.setColor(Color.rgb(75, 75, 75));
-            pHead.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 9.5f, dm));
+            pHead.setTextSize(uiPx(ctx, 10f));
             pHead.setTypeface(Typeface.DEFAULT_BOLD);
             pHead.setTextAlign(Paint.Align.CENTER);
 
             pDay.setColor(Color.rgb(17, 17, 17));
-            pDay.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 10.5f, dm));
+            pDay.setTextSize(uiPx(ctx, 11.5f));
             pDay.setTypeface(Typeface.MONOSPACE);
             pDay.setTextAlign(Paint.Align.CENTER);
 
@@ -1389,7 +1421,7 @@ public class KioskActivity extends Activity {
             pTodayBg.setStyle(Paint.Style.FILL);
 
             pTodayTxt.setColor(Color.WHITE);
-            pTodayTxt.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 10.5f, dm));
+            pTodayTxt.setTextSize(uiPx(ctx, 11.5f));
             pTodayTxt.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
             pTodayTxt.setTextAlign(Paint.Align.CENTER);
 
@@ -1418,11 +1450,12 @@ public class KioskActivity extends Activity {
             int daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH);
             int numRows = (firstDow + daysInMonth + 6) / 7;
 
+            float sc = uiScale(getContext());
             float colW = w / 7f;
-            float headH = Math.min(dp1 * 18f, h / (numRows + 1.5f));
-            float gapLine = dp1 * 4f;
+            float headH = Math.min(dp1 * 18f * sc, h / (numRows + 1.5f));
+            float gapLine = dp1 * 4f * sc;
             float maxRowH = (h - headH - gapLine) / numRows;
-            float rowH = Math.min(dp1 * 21f, maxRowH);
+            float rowH = Math.min(dp1 * 21f * sc, maxRowH);
             float totalH = headH + gapLine + rowH * numRows;
             float startY = (h - totalH) / 2f;
 

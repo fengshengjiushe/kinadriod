@@ -1,7 +1,7 @@
 {
-  "version": "1.2.13",
+  "version": "1.2.14",
   "ota_url_cn": "https://gitee.com/Heather_joyful/kinadriod/raw/main/ota/kinadriod-ota.tar.gz",
-  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.13/kinadriod-v1.2.13-ota.tar.gz",
-  "ota_sha256": "b2ec7e5927a04c419e361cc71c330266d718199695d5f549d8ce7059544a3454",
-  "notes": "零耗电极简报刊桌面大升级：新增5本叠放书架 CoverFlow（中间展示上次阅读页真实截图、两侧随机抽取壁纸）、今日/本周/总阅读时长统计（0轮询事件记录）、极简居中时钟与月历、200首离线精选古诗词（支持自定义格言与点击换句）、壁纸菜单新增桌面背景图设置，以及「设置→桌面美化设置」（方角/圆角、边框开关、卡片白底透明度、桌面背景透明度默认30%、6大卡片自由开关/底色或透明切换/上下排序）；顶栏升级为无边框图标+小字并新增「应用」全屏页"
+  "ota_url": "https://github.com/fengshengjiushe/kinadriod/releases/download/v1.2.14/kinadriod-v1.2.14-ota.tar.gz",
+  "ota_sha256": "c8569e268e85978a1b29ca716a7ce26dd4cee9a629d8542d0990f92a45a6e8d8",
+  "notes": "桌面排版与跨屏适配优化：首页字体改为按屏幕物理宽度自适应缩放（不再受 Colorsoft 0.85 系统 font_scale 影响，7 寸 KC 与 6 寸 KV 比例完全一致）；放大阅读时长卡片数字字号（数字 22dp 加粗 + 单位缩小）增强主次层次；收紧叠放书架与标题间距"
 }
