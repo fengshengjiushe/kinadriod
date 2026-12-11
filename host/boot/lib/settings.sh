@@ -99,6 +99,14 @@ settings_defaults() {
     KFB_SAVER_TRANS=1
     HUD_CORNER=1
     HOME_TITLE=
+    HOME_BG=
+    HOME_BG_ALPHA=30
+    HOME_CARD_RADIUS=10
+    HOME_CARD_BORDER=1
+    HOME_CARD_ALPHA=100
+    HOME_CARDS="recentonly:1:0,motto:1:0,stats:1:0,clock:1:1,apps:0:1,timeonly:0:1"
+    HOME_MOTTO=
+    LAST_READ_PKG=
 }
 
 lowmem_ram() {
@@ -276,6 +284,14 @@ settings_publish() {
         echo "SYSTEM_FONT_LIVE=$(cat "$W/sysfont/android" 2>/dev/null)"
         echo "SAVER_ONE=${SAVER_ONE:-}"
         echo "HOME_TITLE=${HOME_TITLE:-}"
+        echo "HOME_BG=${HOME_BG:-}"
+        echo "HOME_BG_ALPHA=${HOME_BG_ALPHA:-30}"
+        echo "HOME_CARD_RADIUS=${HOME_CARD_RADIUS:-10}"
+        echo "HOME_CARD_BORDER=${HOME_CARD_BORDER:-1}"
+        echo "HOME_CARD_ALPHA=${HOME_CARD_ALPHA:-100}"
+        echo "HOME_CARDS=${HOME_CARDS:-recentonly:1:0,motto:1:0,stats:1:0,clock:1:1,apps:0:1,timeonly:0:1}"
+        echo "HOME_MOTTO=${HOME_MOTTO:-}"
+        echo "LAST_READ_PKG=${LAST_READ_PKG:-}"
         echo "PAGE_KEYS_HW=$([ -n "${PAGE_KEYS:-}" ] && echo 1 || echo 0)"
         echo "ACCEL_HW=0"
     } > "$_spt" && mv -f "$_spt" "$X/settings" || rm -f "$_spt"
@@ -375,6 +391,36 @@ settings_apply() {
                         *)
                             [ "${#_v}" -le 64 ] && vd_conf_set "$SYS/settings.conf" HOME_TITLE "'$_v'" ;;
                     esac ;;
+                HOME_BG)
+                    case "$_v" in
+                        ''|default|none)
+                            vd_conf_set "$SYS/settings.conf" HOME_BG ;;
+                        *[\'\"\$\`\\\/]*) ;;
+                        *)
+                            vd_conf_set "$SYS/settings.conf" HOME_BG "'$_v'" ;;
+                    esac ;;
+                HOME_BG_ALPHA|HOME_CARD_RADIUS|HOME_CARD_BORDER|HOME_CARD_ALPHA)
+                    case "$_v" in ''|*[!0-9]*) continue ;; esac
+                    vd_conf_set "$SYS/settings.conf" "$_k" "$_v" ;;
+                HOME_CARDS)
+                    case "$_v" in
+                        ''|default)
+                            vd_conf_set "$SYS/settings.conf" HOME_CARDS ;;
+                        *[!A-Za-z0-9_:,]*) ;;
+                        *)
+                            [ "${#_v}" -le 128 ] && vd_conf_set "$SYS/settings.conf" HOME_CARDS "'$_v'" ;;
+                    esac ;;
+                HOME_MOTTO)
+                    case "$_v" in
+                        ''|default|none)
+                            vd_conf_set "$SYS/settings.conf" HOME_MOTTO ;;
+                        *[\'\"\$\`\\]*) ;;
+                        *)
+                            [ "${#_v}" -le 160 ] && vd_conf_set "$SYS/settings.conf" HOME_MOTTO "'$_v'" ;;
+                    esac ;;
+                LAST_READ_PKG)
+                    case "$_v" in ''|*[!A-Za-z0-9_.]*) continue ;; esac
+                    vd_conf_set "$SYS/settings.conf" LAST_READ_PKG "$_v" ;;
             esac
         done < "$_sf"
     fi

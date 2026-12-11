@@ -114,8 +114,11 @@ launch_app() {
     fi
     ACTIVE_APP=$_target
     SINGLE_APP=$_target
+    LAST_READ_PKG=$_target
     vd_conf_set "$SYS/settings.conf" ACTIVE_APP "$_target" 2>/dev/null || true
     vd_conf_set "$SYS/settings.conf" SINGLE_APP "$_target" 2>/dev/null || true
+    vd_conf_set "$SYS/settings.conf" LAST_READ_PKG "$_target" 2>/dev/null || true
+    read_stats_start "$_target"
     [ -d "$X" ] && printf '%s\n' "$_target" > "$X/fg" 2>/dev/null || true
     [ -d "$X" ] && touch "$X/lasttouch" 2>/dev/null || true
     settings_publish
@@ -829,12 +832,19 @@ cmd_listen() {
                 esac ;;
             bt)      case "$_arg" in 0|1) bt_set "$_arg"; status_write ;; esac ;;
             home)
-                ( [ -d "$X" ] && printf 'com.veradroid.mini\n' > "$X/fg" 2>/dev/null || true
+                ( capture_home_fb_raw 2>/dev/null || true
+                  read_stats_stop 2>/dev/null || true
+                  [ -d "$X" ] && printf 'com.veradroid.mini\n' > "$X/fg" 2>/dev/null || true
                   adb_sh_t 10 'am start -f 0x10200000 -n com.veradroid.mini/.KioskActivity' >/dev/null 2>&1
+                  status_write ) </dev/null >/dev/null 2>&1 3>&- & ;;
+            onhome)
+                ( read_stats_stop 2>/dev/null || true
+                  media_lists_publish
                   status_write ) </dev/null >/dev/null 2>&1 3>&- & ;;
             prep)
                 case "$_arg" in ''|*[!A-Za-z0-9_.]*) ;; *)
                     [ -d "$X" ] && touch "$X/lasttouch" 2>/dev/null || true
+                    read_stats_start "$_arg" 2>/dev/null || true
                     cpu_launch_boost 20
                     ( if [ "${DUAL_APP_EXCLUSIVE:-1}" = 1 ]; then
                           _kills=
@@ -847,8 +857,10 @@ cmd_listen() {
                           fi
                           [ -n "$_kills" ] && adb_sh_t 15 "$_kills" >/dev/null 2>&1 || true
                       fi
-                      ACTIVE_APP=$_arg; SINGLE_APP=$_arg
+                      ACTIVE_APP=$_arg; SINGLE_APP=$_arg; LAST_READ_PKG=$_arg
                       vd_conf_set "$SYS/settings.conf" ACTIVE_APP "$_arg" 2>/dev/null || true
+                      vd_conf_set "$SYS/settings.conf" LAST_READ_PKG "$_arg" 2>/dev/null || true
+                      settings_publish
                       sleep 3
                       if pkg_pids "$_arg" >/dev/null 2>&1; then
                           app_protect "$_arg"

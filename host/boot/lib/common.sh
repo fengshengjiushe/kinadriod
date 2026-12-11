@@ -317,6 +317,105 @@ loop_mount() {
     return 1
 }
 
+# Zero-polling event-driven reading time tracker (0% idle CPU/battery)
+read_stats_is_app() {
+    case "$1" in
+        ''|com.veradroid.mini|com.veradroid.ime|none|default) return 1 ;;
+        [A-Za-z]*) case "$1" in *[!A-Za-z0-9_.]*) return 1 ;; esac; return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+read_stats_start() {
+    _rs_pkg=$1
+    read_stats_is_app "$_rs_pkg" || return 0
+    read_stats_stop
+    [ -d "$W" ] || return 0
+    _rs_now=$(date +%s 2>/dev/null)
+    case "$_rs_now" in ''|*[!0-9]*) return 0 ;; esac
+    printf '%s %s\n' "$_rs_now" "$_rs_pkg" > "$W/read.start" 2>/dev/null || true
+}
+
+read_stats_stop() {
+    [ -f "$W/read.start" ] || return 0
+    read -r _rs_t0 _rs_pkg < "$W/read.start" 2>/dev/null || true
+    rm -f "$W/read.start" 2>/dev/null || true
+    _rs_t1=$(date +%s 2>/dev/null)
+    case "$_rs_t0:$_rs_t1" in [0-9]*:[0-9]*) ;; *) return 0 ;; esac
+    _rs_dt=$(( _rs_t1 - _rs_t0 ))
+    [ "$_rs_dt" -gt 0 ] && [ "$_rs_dt" -le 14400 ] || return 0
+    [ -d "$SYS" ] || return 0
+    RS_DAY=; RS_TODAY_S=0; RS_WEEK=; RS_WEEK_S=0; RS_TOTAL_S=0
+    [ -f "$SYS/read_stats.conf" ] && . "$SYS/read_stats.conf" 2>/dev/null || true
+    _rs_day=$(date +%Y-%m-%d 2>/dev/null)
+    _rs_wk=$(date +%Y-W%W 2>/dev/null)
+    [ "$RS_DAY" = "$_rs_day" ] || RS_TODAY_S=0
+    [ "$RS_WEEK" = "$_rs_wk" ] || RS_WEEK_S=0
+    RS_TODAY_S=$(awk -v a="${RS_TODAY_S:-0}" -v b="$_rs_dt" 'BEGIN{printf "%.0f", a+b}')
+    RS_WEEK_S=$(awk -v a="${RS_WEEK_S:-0}" -v b="$_rs_dt" 'BEGIN{printf "%.0f", a+b}')
+    RS_TOTAL_S=$(awk -v a="${RS_TOTAL_S:-0}" -v b="$_rs_dt" 'BEGIN{printf "%.0f", a+b}')
+    _vd_uniq _rsu
+    _rst="$SYS/read_stats.conf.tmp.$_rsu"
+    {
+        echo "RS_DAY=$_rs_day"
+        echo "RS_TODAY_S=${RS_TODAY_S:-0}"
+        echo "RS_WEEK=$_rs_wk"
+        echo "RS_WEEK_S=${RS_WEEK_S:-0}"
+        echo "RS_TOTAL_S=${RS_TOTAL_S:-0}"
+    } > "$_rst" 2>/dev/null && mv -f "$_rst" "$SYS/read_stats.conf" 2>/dev/null || rm -f "$_rst" 2>/dev/null
+}
+
+read_stats_values() {
+    RS_DAY=; RS_TODAY_S=0; RS_WEEK=; RS_WEEK_S=0; RS_TOTAL_S=0
+    [ -f "$SYS/read_stats.conf" ] && . "$SYS/read_stats.conf" 2>/dev/null || true
+    _rs_day=$(date +%Y-%m-%d 2>/dev/null)
+    _rs_wk=$(date +%Y-W%W 2>/dev/null)
+    [ "$RS_DAY" = "$_rs_day" ] || RS_TODAY_S=0
+    [ "$RS_WEEK" = "$_rs_wk" ] || RS_WEEK_S=0
+    _rs_live=0
+    if [ -f "$W/read.start" ]; then
+        read -r _rs_t0 _ < "$W/read.start" 2>/dev/null || true
+        _rs_t1=$(date +%s 2>/dev/null)
+        case "$_rs_t0:$_rs_t1" in [0-9]*:[0-9]*)
+            _rs_d=$(( _rs_t1 - _rs_t0 ))
+            [ "$_rs_d" -gt 0 ] && [ "$_rs_d" -le 14400 ] && _rs_live=$_rs_d ;;
+        esac
+    fi
+    if [ "$_rs_live" -gt 0 ]; then
+        RS_TODAY_S=$(awk -v a="${RS_TODAY_S:-0}" -v b="$_rs_live" 'BEGIN{printf "%.0f", a+b}')
+        RS_WEEK_S=$(awk -v a="${RS_WEEK_S:-0}" -v b="$_rs_live" 'BEGIN{printf "%.0f", a+b}')
+        RS_TOTAL_S=$(awk -v a="${RS_TOTAL_S:-0}" -v b="$_rs_live" 'BEGIN{printf "%.0f", a+b}')
+    fi
+}
+
+# One-shot tmpfs snapshot of current reading framebuffer before switching back to Home (~5ms, 0% idle cost)
+capture_home_fb_raw() {
+    _dir="$X/home"
+    [ -d "$_dir" ] || _dir="$X/ctl"
+    [ -d "$_dir" ] || return 0
+    _fg=$(cat "$X/fg" 2>/dev/null | tr -d ' \r\n')
+    read_stats_is_app "$_fg" || return 0
+    _src=
+    _fmt=
+    if [ -f "$X/y8" ] && [ -s "$X/fb.y8" ]; then
+        _src="$X/fb.y8"; _fmt=y8
+    else
+        _pg=$(cat "$X/page" 2>/dev/null | tr -d ' \r\n')
+        if [ "$_pg" = 1 ] && [ -s "$X/fb2" ]; then _src="$X/fb2"
+        elif [ -s "$X/fb" ]; then _src="$X/fb"
+        elif [ -s "$X/fb2" ]; then _src="$X/fb2"
+        fi
+        _fmt=fb
+    fi
+    [ -n "$_src" ] && [ -s "$_src" ] || return 0
+    cp -f "$_src" "$_dir/last_fb.raw.tmp" 2>/dev/null || { rm -f "$_dir/last_fb.raw.tmp"; return 0; }
+    chmod 666 "$_dir/last_fb.raw.tmp" 2>/dev/null || true
+    mv -f "$_dir/last_fb.raw.tmp" "$_dir/last_fb.raw" 2>/dev/null || { rm -f "$_dir/last_fb.raw.tmp"; return 0; }
+    printf 'fmt=%s\npkg=%s\n' "$_fmt" "$_fg" > "$_dir/last_fb.meta.tmp" 2>/dev/null \
+        && chmod 666 "$_dir/last_fb.meta.tmp" 2>/dev/null \
+        && mv -f "$_dir/last_fb.meta.tmp" "$_dir/last_fb.meta" 2>/dev/null || rm -f "$_dir/last_fb.meta.tmp"
+}
+
 storage_mount() {
     [ -f "$SYSTEM_IMG" ] || return 0
     if grep -q " $SYS " /proc/mounts; then

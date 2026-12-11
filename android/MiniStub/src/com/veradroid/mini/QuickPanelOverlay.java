@@ -351,9 +351,14 @@ final class QuickPanelOverlay {
         btnHome.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 dismiss();
-                Intent homeIntent = new Intent(appCtx, KioskActivity.class);
-                homeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-                appCtx.startActivity(homeIntent);
+                mainHandler.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        KfbBridge.captureLiveReadingPreview(appCtx);
+                        Intent homeIntent = new Intent(appCtx, KioskActivity.class);
+                        homeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                        appCtx.startActivity(homeIntent);
+                    }
+                }, 55L);
             }
         });
         TextView btnKindle = FlatUi.makeBtn(appCtx, "返回 Kindle 书架", false);

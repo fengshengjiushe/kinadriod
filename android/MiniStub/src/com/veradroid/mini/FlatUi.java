@@ -364,6 +364,92 @@ final class FlatUi {
         }
     }
 
+    /**
+     * Crisp borderless monochrome geometric icon for the 4 top-right desktop header buttons.
+     */
+    static final class HeaderIconView extends View {
+        static final int KIND_APPS = 1;
+        static final int KIND_UPDATE = 2;
+        static final int KIND_PANEL = 3;
+        static final int KIND_KINDLE = 4;
+
+        private final int kind;
+        private boolean inverted = false;
+        private final Paint pStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        HeaderIconView(Context ctx, int kind) {
+            super(ctx);
+            this.kind = kind;
+            pStroke.setStyle(Paint.Style.STROKE);
+            pStroke.setStrokeWidth(Math.max(2f, dp(ctx, 2) * 0.9f));
+            pStroke.setStrokeCap(Paint.Cap.SQUARE);
+            pStroke.setStrokeJoin(Paint.Join.MITER);
+            pFill.setStyle(Paint.Style.FILL);
+        }
+
+        void setInverted(boolean inv) {
+            if (inverted != inv) {
+                inverted = inv;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            int fg = inverted ? Color.WHITE : Color.BLACK;
+            pStroke.setColor(fg);
+            pFill.setColor(fg);
+
+            float s = Math.min(w, h);
+            float u = s / 24f;
+            float ox = (w - s) / 2f;
+            float oy = (h - s) / 2f;
+
+            if (kind == KIND_APPS) {
+                // 2x2 crisp square grid
+                c.drawRect(ox + 4 * u, oy + 4 * u, ox + 10.5f * u, oy + 10.5f * u, pStroke);
+                c.drawRect(ox + 13.5f * u, oy + 4 * u, ox + 20 * u, oy + 10.5f * u, pStroke);
+                c.drawRect(ox + 4 * u, oy + 13.5f * u, ox + 10.5f * u, oy + 20 * u, pStroke);
+                c.drawRect(ox + 13.5f * u, oy + 13.5f * u, ox + 20 * u, oy + 20 * u, pStroke);
+            } else if (kind == KIND_UPDATE) {
+                // Circular refresh arc + arrow head
+                RectF arc = new RectF(ox + 4.5f * u, oy + 4.5f * u, ox + 19.5f * u, oy + 19.5f * u);
+                c.drawArc(arc, 15f, 300f, false, pStroke);
+                Path arr = new Path();
+                arr.moveTo(ox + 19.5f * u, oy + 4.5f * u);
+                arr.lineTo(ox + 19.5f * u, oy + 9.5f * u);
+                arr.lineTo(ox + 14.5f * u, oy + 9.5f * u);
+                c.drawPath(arr, pStroke);
+            } else if (kind == KIND_PANEL) {
+                // 3 horizontal sliders
+                c.drawLine(ox + 4 * u, oy + 7 * u, ox + 20 * u, oy + 7 * u, pStroke);
+                c.drawLine(ox + 4 * u, oy + 12 * u, ox + 20 * u, oy + 12 * u, pStroke);
+                c.drawLine(ox + 4 * u, oy + 17 * u, ox + 20 * u, oy + 17 * u, pStroke);
+                c.drawRect(ox + 7.5f * u, oy + 5.2f * u, ox + 10.5f * u, oy + 8.8f * u, pFill);
+                c.drawRect(ox + 14.5f * u, oy + 10.2f * u, ox + 17.5f * u, oy + 13.8f * u, pFill);
+                c.drawRect(ox + 8.5f * u, oy + 15.2f * u, ox + 11.5f * u, oy + 18.8f * u, pFill);
+            } else {
+                // Exit door + right arrow (Return to Kindle)
+                Path door = new Path();
+                door.moveTo(ox + 10 * u, oy + 4.5f * u);
+                door.lineTo(ox + 4.5f * u, oy + 4.5f * u);
+                door.lineTo(ox + 4.5f * u, oy + 19.5f * u);
+                door.lineTo(ox + 10 * u, oy + 19.5f * u);
+                c.drawPath(door, pStroke);
+                c.drawLine(ox + 10 * u, oy + 12 * u, ox + 19.5f * u, oy + 12 * u, pStroke);
+                Path tip = new Path();
+                tip.moveTo(ox + 15.5f * u, oy + 8 * u);
+                tip.lineTo(ox + 19.5f * u, oy + 12 * u);
+                tip.lineTo(ox + 15.5f * u, oy + 16 * u);
+                c.drawPath(tip, pStroke);
+            }
+        }
+    }
+
     interface OnItemPickListener {
         void onPick(int index);
     }
@@ -634,17 +720,19 @@ final class FlatUi {
         }
     }
 
-    /** Shared wallpaper settings dialog (3 modes, 100% flat e-ink UI). */
+    /** Shared wallpaper settings dialog (sleep screensaver + desktop background, 100% flat e-ink UI). */
     static void showWallpaperDialog(final Context act, final String curMode, final boolean curTrans,
                                     final String curOne, final Runnable onSaved) {
         final List<String> imgs = listWallpapers();
+        final String curBg = KfbBridge.getHomeBg(KfbBridge.readSettings());
         int selIdx = "one".equals(curMode) ? 1 : ("kindle".equals(curMode) ? 2 : 0);
         final String[] items = new String[] {
-            "壁纸轮换（PNG自动透出底色）",
-            "固定单张壁纸" + (curOne != null && !curOne.isEmpty() ? "（" + stripExt(curOne) + "）" : "..."),
-            "Kindle 原生休眠壁纸"
+            "休眠壁纸：轮换（PNG自动透出底色）",
+            "休眠壁纸：固定单张" + (curOne != null && !curOne.isEmpty() ? "（" + stripExt(curOne) + "）" : "..."),
+            "休眠壁纸：Kindle 原生休眠壁纸",
+            "桌面背景图片（" + (curBg.isEmpty() ? "无图" : stripExt(curBg)) + "）"
         };
-        showFlatListDialog(act, "休眠壁纸设置（" + imgs.size() + " 张）", items, selIdx, new OnItemPickListener() {
+        showFlatListDialog(act, "壁纸与桌面背景（" + imgs.size() + " 张）", items, selIdx, new OnItemPickListener() {
             @Override
             public void onPick(int which) {
                 if (which == 0) {
@@ -655,7 +743,37 @@ final class FlatUi {
                 } else if (which == 2) {
                     KfbBridge.applySettings("SAVER_MODE", "kindle", "KFB_SAVER_TRANS", "0");
                     if (onSaved != null) onSaved.run();
+                } else if (which == 3) {
+                    showHomeBgPicker(act, onSaved);
                 }
+            }
+        });
+    }
+
+    static void showHomeBgPicker(final Context act, final Runnable onSaved) {
+        final List<String> imgs = listWallpapers();
+        final String curBg = KfbBridge.getHomeBg(KfbBridge.readSettings());
+        String[] labels = new String[imgs.size() + 1];
+        labels[0] = "无背景图（纯白极简报刊底色）";
+        int selIdx = curBg.isEmpty() ? 0 : -1;
+        for (int i = 0; i < imgs.size(); i++) {
+            String fn = imgs.get(i);
+            if (fn.equals(curBg)) selIdx = i + 1;
+            labels[i + 1] = stripExt(fn);
+        }
+        String title = imgs.isEmpty()
+                ? "桌面背景（请将图片放入 kinadriod/screensaver/）"
+                : "选择桌面背景图片（" + imgs.size() + " 张）";
+        showFlatListDialog(act, title, labels, selIdx, new OnItemPickListener() {
+            @Override
+            public void onPick(int which) {
+                if (which == 0) {
+                    KfbBridge.applySetting("HOME_BG", "default");
+                } else {
+                    KfbBridge.applySetting("HOME_BG", imgs.get(which - 1));
+                }
+                KioskActivity.notifyHomeChanged();
+                if (onSaved != null) onSaved.run();
             }
         });
     }
@@ -693,7 +811,8 @@ final class FlatUi {
             return hostList;
         }
         List<String> out = new ArrayList<String>();
-        File dir = new File("/sdcard/Screensaver");
+        File dir = new File("/dev/vdsavers");
+        if (!dir.isDirectory()) dir = new File("/sdcard/Screensaver");
         File[] files = dir.listFiles();
         if (files == null) return out;
         Arrays.sort(files);

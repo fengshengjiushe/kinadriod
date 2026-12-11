@@ -237,6 +237,7 @@ public class MiniPanelActivity extends Activity {
         FlatUi.attachPressInvert(this, btnHome);
         btnHome.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                KfbBridge.captureLiveReadingPreview(MiniPanelActivity.this);
                 Intent homeIntent = new Intent(MiniPanelActivity.this, KioskActivity.class);
                 homeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION);
                 startActivity(homeIntent);

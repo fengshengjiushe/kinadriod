@@ -17,6 +17,7 @@ if [ -n "$STALE" ] && [ ! -f "$W/pid" ] && [ ! -d "$W/kfb" ] && [ ! -d "$FZ" ] &
 fi
 
 [ -z "$STALE" ] && { echo $$ > /tmp/kinadriod-stop.pid; trap 'rm -f /tmp/kinadriod-stop.pid' EXIT; }
+[ -z "$STALE" ] && read_stats_stop 2>/dev/null || true
 
 # Log exact session battery drain into USB-visible kinadriod/logs/battery.log
 if [ -z "$STALE" ] && [ -z "$RS" ] && [ -f "$W/bat.start" ]; then

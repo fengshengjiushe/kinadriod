@@ -149,6 +149,11 @@ sleep_apply() {
         saver)
             echo saver > "$W/sleep.cur"
             [ "$_cur" = saver ] && return 0
+            if [ -f "$W/read.start" ]; then
+                read -r _ _rpkg < "$W/read.start" 2>/dev/null || true
+                [ -n "$_rpkg" ] && printf '%s\n' "$_rpkg" > "$W/read.paused" 2>/dev/null || true
+            fi
+            read_stats_stop 2>/dev/null || true
             touch "$X/ctl/sleep"
             usleep 250000
             screensaver_show
@@ -181,6 +186,12 @@ sleep_apply() {
             [ -x "$VD/bin/veradroid-epd" ] && ! alive "$W/epd.pid" && display_start 3>&-
             epd_send FULL
             net_refresh_on_wake
+            if [ -f "$W/read.paused" ]; then
+                _rpkg=$(cat "$W/read.paused" 2>/dev/null | tr -d ' \r\n')
+                rm -f "$W/read.paused" 2>/dev/null || true
+                _fgw=$(cat "$X/fg" 2>/dev/null | tr -d ' \r\n')
+                [ -n "$_rpkg" ] && [ "$_fgw" = "$_rpkg" ] && read_stats_start "$_rpkg" 2>/dev/null || true
+            fi
             # If user turned frontlight off, squash KV's wake dim-LED (FL_LIPC0_DIM=1) back to true 0
             if [ -f "$W/fl.off" ] || [ "$(lipc-get-prop com.lab126.powerd flIntensity 2>/dev/null)" = 0 ]; then
                 ( usleep 250000 2>/dev/null || true; fl_off_sysfs ) </dev/null >/dev/null 2>&1 3>&- &

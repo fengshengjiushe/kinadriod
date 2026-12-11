@@ -56,7 +56,7 @@ status_write() {
         echo "turbo=1"
         echo "minibuild=ultra-2app"
         _kv=$(tr -d ' \r\n' < "$VD/version" 2>/dev/null || true)
-        echo "version=${_kv:-1.2.12}"
+        echo "version=${_kv:-1.2.13}"
         echo "model=${MODEL_SUB:-kv}"
         echo "app1=${APP_1:-}"
         echo "app2=${APP_2:-}"
@@ -64,5 +64,9 @@ status_write() {
         _ad=0; type aot_all_done >/dev/null 2>&1 && aot_all_done && _ad=1
         echo "aot_done=$_ad"
         echo "aot_running=$([ -f "$W/aot.running" ] && echo 1 || echo 0)"
+        read_stats_values 2>/dev/null || { RS_TODAY_S=0; RS_WEEK_S=0; RS_TOTAL_S=0; }
+        echo "read_today_s=${RS_TODAY_S:-0}"
+        echo "read_week_s=${RS_WEEK_S:-0}"
+        echo "read_total_s=${RS_TOTAL_S:-0}"
     } > "$X/ctl/status.tmp.$_su" && mv -f "$X/ctl/status.tmp.$_su" "$X/ctl/status" || rm -f "$X/ctl/status.tmp.$_su"
 }

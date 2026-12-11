@@ -127,9 +127,9 @@ display_prepare() {
     chown 0:0 "$X" "$X/ctl" 2>/dev/null || true
     chmod 0755 "$X" "$X/ctl"
     : > "$X/page"; chown 1000:1000 "$X/page" 2>/dev/null; chmod 0644 "$X/page" 2>/dev/null
-    : > "$X/fb2";  chown 1000:1000 "$X/fb2"  2>/dev/null; chmod 0660 "$X/fb2"  2>/dev/null
+    : > "$X/fb2";  chown 1000:1000 "$X/fb2"  2>/dev/null; chmod 0664 "$X/fb2"  2>/dev/null
     if y8_enabled; then
-        : > "$X/fb.y8"; chown 1000:1000 "$X/fb.y8" 2>/dev/null; chmod 0660 "$X/fb.y8" 2>/dev/null
+        : > "$X/fb.y8"; chown 1000:1000 "$X/fb.y8" 2>/dev/null; chmod 0664 "$X/fb.y8" 2>/dev/null
     fi
     chmod 0644 "$X/info" "$X/model" "$X/hwc.off" "$X/hz" "$X/hwc.dim" "$X/onepage" "$X/rgb565" "$X/y8" "$X/fastio" 2>/dev/null || true
     # Publish minimal upstream OEC E-Ink rules (disables inertial fling/scroll animations in WeRead & EinkBro) if ROM supports ro.vd.oec
@@ -178,6 +178,7 @@ display_start() {
     rot_deg > "$W/rotate"
     touch "$W/rotate.live"
     usleep 400000
+    chmod 0664 "$X/fb" "$X/fb2" "$X/fb.y8" 2>/dev/null || true
     t "display: epd pid $_epd_pid (${viewWidth:-1072}x${viewHeight:-1448} ${KFB_HZ:-20}Hz mode=${KFB_MODE:-1} settle=${KFB_SETTLE:-25} pace=${KFB_PACE:-0} clean=${KFB_CLEAN:-0} gcn=${KFB_GCN:-0} scroll_du=${KFB_SCROLLDU:-0} color=${KFB_COLOR:-0} onepage=${KFB_ONEPAGE:-1} fastio=${KFB_FASTIO:-2})"
 }
 display_stop() { alive "$W/epd.pid" && kill "$(cat "$W/epd.pid")" 2>/dev/null; rm -f "$W/epd.pid" "$W/rotate" "$W/rotate.live"; }
@@ -490,6 +491,10 @@ run_in_ns() {
     mkdir -p "$VD/fonts" "$VD/screensaver" "$VD/apks" 2>/dev/null || true
     [ -d "$VD/fonts" ] && mount --bind "$VD/fonts" "$R/data/media/0/Fonts"
     [ -d "$VD/screensaver" ] && mount --bind "$VD/screensaver" "$R/data/media/0/Screensaver"
+    mkdir -p "$R/dev/vdsavers" 2>/dev/null || true
+    if [ -d "$VD/screensaver" ] && mount --bind "$VD/screensaver" "$R/dev/vdsavers" 2>/dev/null; then
+        mount -o remount,ro,bind "$R/dev/vdsavers" 2>/dev/null || true
+    fi
     chmod 777 "$R/data/media/0/Fonts" "$R/data/media/0/Screensaver" 2>/dev/null
     sysfont_mount
     hosts_mount

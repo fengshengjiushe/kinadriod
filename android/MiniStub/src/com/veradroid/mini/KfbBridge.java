@@ -5,6 +5,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.os.BatteryManager;
 import android.os.Process;
 import android.util.Log;
@@ -13,12 +15,14 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -39,6 +43,22 @@ final class KfbBridge {
     static final String PKG_WEREAD = "com.tencent.weread.eink";
     static final String PKG_EINKBRO = "info.plateaukao.einkbro";
     static final String PKG_VERAIME = "com.veradroid.ime";
+    static final String DEFAULT_HOME_CARDS = "recentonly:1:0,motto:1:0,stats:1:0,clock:1:1,apps:0:1,timeonly:0:1";
+    static final String[] ALL_CARD_IDS = new String[] {
+        "recentonly", "motto", "stats", "clock", "apps", "timeonly"
+    };
+
+    static final class CardCfg {
+        String id;
+        boolean visible;
+        boolean solid;
+
+        CardCfg(String id, boolean visible, boolean solid) {
+            this.id = id;
+            this.visible = visible;
+            this.solid = solid;
+        }
+    }
 
     private static final ExecutorService SENDER = Executors.newSingleThreadExecutor(new ThreadFactory() {
         @Override
@@ -74,6 +94,336 @@ final class KfbBridge {
             }
         }
         return "kinadriod";
+    }
+
+    static String getHomeBg(Map<String, String> settings) {
+        if (settings == null) return "";
+        String v = settings.get("HOME_BG");
+        if (v == null) return "";
+        v = v.trim();
+        return ("default".equals(v) || "none".equals(v)) ? "" : v;
+    }
+
+    static int getHomeBgAlpha(Map<String, String> settings) {
+        int a = parseInt(settings != null ? settings.get("HOME_BG_ALPHA") : null, 30);
+        return Math.max(0, Math.min(100, a));
+    }
+
+    static int getHomeCardRadius(Map<String, String> settings) {
+        int r = parseInt(settings != null ? settings.get("HOME_CARD_RADIUS") : null, 10);
+        return Math.max(0, Math.min(24, r));
+    }
+
+    static boolean getHomeCardBorder(Map<String, String> settings) {
+        if (settings == null) return true;
+        return !"0".equals(settings.get("HOME_CARD_BORDER"));
+    }
+
+    static int getHomeCardAlpha(Map<String, String> settings) {
+        int a = parseInt(settings != null ? settings.get("HOME_CARD_ALPHA") : null, 100);
+        return Math.max(0, Math.min(100, a));
+    }
+
+    static String getHomeMotto(Map<String, String> settings) {
+        if (settings == null) return "";
+        String v = settings.get("HOME_MOTTO");
+        if (v == null) return "";
+        v = v.trim();
+        return ("default".equals(v) || "none".equals(v)) ? "" : v;
+    }
+
+    static String cardLabel(String id) {
+        if ("recentonly".equals(id)) return "单独最近阅读（叠放书架）";
+        if ("apps".equals(id)) return "最近打开 + 全部应用";
+        if ("stats".equals(id)) return "阅读时长统计";
+        if ("clock".equals(id)) return "当前时间与月历";
+        if ("timeonly".equals(id)) return "单独居中时间（无日历）";
+        if ("motto".equals(id)) return "每日格言 / 随机诗句";
+        return id;
+    }
+
+    static List<CardCfg> parseHomeCards(Map<String, String> settings) {
+        String raw = settings != null ? settings.get("HOME_CARDS") : null;
+        if (raw == null || raw.trim().isEmpty() || "default".equals(raw.trim())) {
+            raw = DEFAULT_HOME_CARDS;
+        }
+        List<CardCfg> out = new ArrayList<CardCfg>();
+        String[] parts = raw.trim().split(",");
+        for (int i = 0; i < parts.length; i++) {
+            String p = parts[i].trim();
+            if (p.isEmpty()) continue;
+            String[] seg = p.split(":");
+            String id = seg[0].trim();
+            if (!isKnownCard(id) || containsCard(out, id)) continue;
+            boolean vis = seg.length < 2 || !"0".equals(seg[1].trim());
+            boolean solid = seg.length < 3 || !"0".equals(seg[2].trim());
+            out.add(new CardCfg(id, vis, solid));
+        }
+        for (int i = 0; i < ALL_CARD_IDS.length; i++) {
+            String id = ALL_CARD_IDS[i];
+            if (!containsCard(out, id)) {
+                boolean defVis = "recentonly".equals(id) || "motto".equals(id)
+                        || "stats".equals(id) || "clock".equals(id);
+                boolean defSolid = "clock".equals(id) || "apps".equals(id) || "timeonly".equals(id);
+                out.add(new CardCfg(id, defVis, defSolid));
+            }
+        }
+        return out;
+    }
+
+    static String encodeHomeCards(List<CardCfg> cards) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < cards.size(); i++) {
+            CardCfg c = cards.get(i);
+            if (i > 0) sb.append(',');
+            sb.append(c.id).append(':').append(c.visible ? '1' : '0').append(':').append(c.solid ? '1' : '0');
+        }
+        return sb.toString();
+    }
+
+    private static boolean isKnownCard(String id) {
+        for (int i = 0; i < ALL_CARD_IDS.length; i++) {
+            if (ALL_CARD_IDS[i].equals(id)) return true;
+        }
+        return false;
+    }
+
+    private static boolean containsCard(List<CardCfg> list, String id) {
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).id.equals(id)) return true;
+        }
+        return false;
+    }
+
+    static String getLastReadPkg(Context ctx, Map<String, String> settings) {
+        List<String> apps = getInstalledUserApps(ctx);
+        if (settings != null) {
+            String[] keys = new String[] { "LAST_READ_PKG", "ACTIVE_APP", "APP_1", "SINGLE_APP" };
+            for (int i = 0; i < keys.length; i++) {
+                String p = settings.get(keys[i]);
+                if (p != null) {
+                    p = p.trim();
+                    if (!p.isEmpty() && !PKG_VERAIME.equals(p) && !"com.veradroid.mini".equals(p) && apps.contains(p)) {
+                        return p;
+                    }
+                }
+            }
+        }
+        for (int i = 0; i < apps.size(); i++) {
+            if (!PKG_VERAIME.equals(apps.get(i))) return apps.get(i);
+        }
+        return apps.isEmpty() ? "" : apps.get(0);
+    }
+
+    static File resolveWallpaperFile(String filename) {
+        if (filename == null || filename.trim().isEmpty()) return null;
+        String fn = filename.trim();
+        if (fn.indexOf('/') >= 0 || fn.indexOf('\\') >= 0 || fn.contains("..")) return null;
+        File[] dirs = new File[] {
+            new File("/dev/vdsavers"),
+            new File("/sdcard/Screensaver"),
+            new File("/data/media/0/Screensaver"),
+            new File("/storage/emulated/0/Screensaver")
+        };
+        for (int i = 0; i < dirs.length; i++) {
+            File f = new File(dirs[i], fn);
+            if (f.isFile() && f.canRead() && f.length() > 64) return f;
+        }
+        return null;
+    }
+
+    static Bitmap decodeSampledBitmap(File f, int reqW, int reqH) {
+        if (f == null || !f.isFile() || !f.canRead()) return null;
+        try {
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) return null;
+            int inSample = 1;
+            int w = opts.outWidth;
+            int h = opts.outHeight;
+            while (w / (inSample * 2) >= reqW && h / (inSample * 2) >= reqH) {
+                inSample *= 2;
+            }
+            opts.inJustDecodeBounds = false;
+            opts.inSampleSize = inSample;
+            opts.inPreferredConfig = Bitmap.Config.RGB_565;
+            return BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static File getLastPreviewFile(Context ctx) {
+        if (ctx == null) return null;
+        return new File(ctx.getFilesDir(), "last_preview.png");
+    }
+
+    static Bitmap loadLastPreviewBitmap(Context ctx) {
+        File f = getLastPreviewFile(ctx);
+        if (f == null || !f.isFile() || f.length() < 128) return null;
+        return decodeSampledBitmap(f, 240, 320);
+    }
+
+    /**
+     * Consume host-captured raw framebuffer snapshot (/dev/kfb/home/last_fb.raw) if present,
+     * OR directly subsample the live framebuffer when returning from a reading app (~15ms, 0% idle cost).
+     */
+    static boolean consumePendingFbSnapshot(Context ctx) {
+        if (ctx == null) return false;
+        File raw = new File(HOME_DIR, "last_fb.raw");
+        File meta = new File(HOME_DIR, "last_fb.meta");
+        if (!raw.isFile() || raw.length() < 4096) return false;
+        Map<String, String> m = readKv(meta);
+        String fmt = m.get("fmt");
+        boolean ok = subsampleFbToPreview(ctx, raw, "y8".equals(fmt));
+        try { raw.delete(); } catch (Throwable ignored) {}
+        try { meta.delete(); } catch (Throwable ignored) {}
+        return ok;
+    }
+
+    static boolean captureLiveReadingPreview(Context ctx) {
+        if (ctx == null) return false;
+        String fg = readFirstLine(FG_FILE);
+        if (fg.isEmpty() || "com.veradroid.mini".equals(fg) || PKG_VERAIME.equals(fg)) return false;
+        File y8Flag = new File(KFB_DIR, "y8");
+        File fbY8 = new File(KFB_DIR, "fb.y8");
+        if (y8Flag.exists() && fbY8.isFile() && fbY8.canRead() && fbY8.length() > 4096) {
+            return subsampleFbToPreview(ctx, fbY8, true);
+        }
+        String pg = readFirstLine(new File(KFB_DIR, "page"));
+        File fb = "1".equals(pg) ? new File(KFB_DIR, "fb2") : new File(KFB_DIR, "fb");
+        if (!fb.isFile() || !fb.canRead() || fb.length() < 4096) {
+            fb = new File(KFB_DIR, "fb");
+        }
+        if (!fb.isFile() || !fb.canRead() || fb.length() < 4096) return false;
+        return subsampleFbToPreview(ctx, fb, false);
+    }
+
+    private static boolean subsampleFbToPreview(Context ctx, File rawFile, boolean forceY8) {
+        int[] dims = readFbDims();
+        int fbW = dims[0];
+        int fbH = dims[1];
+        if (fbW < 200 || fbH < 200) return false;
+        long len = rawFile.length();
+        int bpp;
+        if (forceY8 || len < (long) fbW * fbH * 2L) {
+            bpp = 1;
+        } else if (len >= (long) fbW * fbH * 4L) {
+            bpp = 4;
+        } else {
+            bpp = 2;
+        }
+        if (len < (long) fbW * fbH * bpp) return false;
+
+        int dstW = 210;
+        int dstH = Math.max(240, Math.min(320, Math.round(dstW * ((float) fbH / (float) fbW))));
+        int[] pixels = new int[dstW * dstH];
+        byte[] rowBuf = new byte[fbW * bpp];
+        RandomAccessFile raf = null;
+        try {
+            raf = new RandomAccessFile(rawFile, "r");
+            long lumSum = 0;
+            for (int dy = 0; dy < dstH; dy++) {
+                int sy = (int) ((long) dy * fbH / dstH);
+                raf.seek((long) sy * fbW * bpp);
+                raf.readFully(rowBuf);
+                int rowOff = dy * dstW;
+                for (int dx = 0; dx < dstW; dx++) {
+                    int sx = (int) ((long) dx * fbW / dstW);
+                    int r, g, b;
+                    if (bpp == 1) {
+                        int y = rowBuf[sx] & 0xFF;
+                        r = y; g = y; b = y;
+                    } else if (bpp == 2) {
+                        int idx = sx * 2;
+                        int v = (rowBuf[idx] & 0xFF) | ((rowBuf[idx + 1] & 0xFF) << 8);
+                        r = ((v >> 11) & 0x1F) * 255 / 31;
+                        g = ((v >> 5) & 0x3F) * 255 / 63;
+                        b = (v & 0x1F) * 255 / 31;
+                    } else {
+                        int idx = sx * 4;
+                        r = rowBuf[idx] & 0xFF;
+                        g = rowBuf[idx + 1] & 0xFF;
+                        b = rowBuf[idx + 2] & 0xFF;
+                    }
+                    lumSum += (r + g + b) / 3;
+                    pixels[rowOff + dx] = 0xFF000000 | (r << 16) | (g << 8) | b;
+                }
+            }
+            // Skip writing if buffer is almost solid black (uninitialized/sleeping)
+            if (lumSum / (dstW * dstH) < 12) return false;
+
+            Bitmap bmp = Bitmap.createBitmap(pixels, dstW, dstH, Bitmap.Config.RGB_565);
+            File out = getLastPreviewFile(ctx);
+            File tmp = new File(ctx.getFilesDir(), "last_preview.png.tmp");
+            FileOutputStream fos = null;
+            try {
+                fos = new FileOutputStream(tmp);
+                bmp.compress(Bitmap.CompressFormat.PNG, 90, fos);
+                fos.flush();
+            } finally {
+                if (fos != null) { try { fos.close(); } catch (Throwable ignored) {} }
+                bmp.recycle();
+            }
+            if (out != null && tmp.renameTo(out)) {
+                return true;
+            }
+            tmp.delete();
+            return false;
+        } catch (Throwable e) {
+            Log.w(TAG, "subsampleFbToPreview failed: " + e);
+            return false;
+        } finally {
+            if (raf != null) { try { raf.close(); } catch (Throwable ignored) {} }
+        }
+    }
+
+    private static int[] readFbDims() {
+        String line = readFirstLine(new File(KFB_DIR, "info"));
+        if (!line.isEmpty()) {
+            String[] parts = line.split("\\s+");
+            if (parts.length >= 2) {
+                int w = parseInt(parts[0], 0);
+                int h = parseInt(parts[1], 0);
+                if (w > 0 && h > 0) return new int[] { w, h };
+            }
+        }
+        return new int[] { 1072, 1448 };
+    }
+
+    private static String readFirstLine(File f) {
+        if (f == null || !f.isFile() || !f.canRead()) return "";
+        BufferedReader br = null;
+        try {
+            br = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8));
+            String s = br.readLine();
+            return s != null ? s.trim() : "";
+        } catch (Throwable ignored) {
+            return "";
+        } finally {
+            if (br != null) { try { br.close(); } catch (Throwable ignored) {} }
+        }
+    }
+
+    static String formatReadDuration(long sec) {
+        if (sec < 30L) return "0 分钟";
+        if (sec < 3600L) {
+            long m = Math.max(1L, Math.round(sec / 60.0));
+            return m + " 分钟";
+        }
+        double h = sec / 3600.0;
+        return String.format(Locale.US, "%.1f 小时", h);
+    }
+
+    static int parseInt(String s, int def) {
+        if (s == null) return def;
+        try { return Integer.parseInt(s.trim()); } catch (Exception e) { return def; }
+    }
+
+    static long parseLong(String s, long def) {
+        if (s == null) return def;
+        try { return Long.parseLong(s.trim()); } catch (Exception e) { return def; }
     }
 
     static Map<String, String> readStatus(Context ctx) {
