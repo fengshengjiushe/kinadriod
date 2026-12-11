@@ -682,7 +682,7 @@ public class KioskActivity extends Activity {
 
             if ("recentonly".equals(cfg.id)) {
                 cardView = buildRecentCoverFlowCard(cfg.solid, radiusDp, border, alphaPct, lastReadPkg);
-                lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, topCardH);
+                lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             } else if ("apps".equals(cfg.id)) {
                 cardView = buildDualAppsCard(cfg.solid, radiusDp, border, alphaPct, apps, lastReadPkg, installing, busyPkgs);
                 lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, topCardH);
@@ -723,7 +723,8 @@ public class KioskActivity extends Activity {
         applyCardBg(card, solid, radiusDp, border, alphaPct);
 
         CoverFlowBookView cf = new CoverFlowBookView(this, loadedPreviewBmp, sideBookBmps);
-        card.addView(cf, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f));
+        card.addView(cf, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         String appName = (lastReadPkg != null && !lastReadPkg.isEmpty())
                 ? KfbBridge.getAppLabel(this, lastReadPkg) : "尚未安装应用";
@@ -1173,6 +1174,15 @@ public class KioskActivity extends Activity {
         }
 
         @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int w = MeasureSpec.getSize(widthMeasureSpec);
+            float bookW = w * 0.28f;
+            float bookH = bookW / 0.75f;
+            int desiredH = Math.round(bookH + dp1 * 4f);
+            setMeasuredDimension(w, resolveSize(desiredH, heightMeasureSpec));
+        }
+
+        @Override
         protected void onDraw(Canvas c) {
             int w = getWidth();
             int h = getHeight();
@@ -1181,8 +1191,7 @@ public class KioskActivity extends Activity {
             float padV = dp1 * 2f;
             float bookH = h - padV * 2f;
             float bookW = bookH * 0.75f;
-            // Compact HTML-matched CoverFlow width (~75% of screen width with generous side breathing room)
-            float maxBookW = w * 0.27f;
+            float maxBookW = w * 0.28f;
             if (bookW > maxBookW) {
                 bookW = maxBookW;
                 bookH = bookW / 0.75f;
