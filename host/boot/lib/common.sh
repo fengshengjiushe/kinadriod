@@ -416,6 +416,152 @@ capture_home_fb_raw() {
         && mv -f "$_dir/last_fb.meta.tmp" "$_dir/last_fb.meta" 2>/dev/null || rm -f "$_dir/last_fb.meta.tmp"
 }
 
+# Validate image magic bytes (JPEG/PNG/WebP) and min size >= 512 B
+_wr_img_ok() {
+    [ -f "$1" ] || return 1
+    _sz=$(file_size_bytes "$1")
+    [ "${_sz:-0}" -ge 512 ] 2>/dev/null || return 1
+    case "$(dd if="$1" bs=4 count=1 2>/dev/null | od -An -tx1 2>/dev/null | tr -d ' \n')" in
+        ffd8ff*|89504e47|52494646) return 0 ;;
+    esac
+    return 1
+}
+
+# Zero-polling, read-only WeRead bookshelf cover sync (0% idle battery, never writes WeRead DB)
+# Copies WRReader (+wal/-shm) to tmpfs before querying, resolves covers from local Glide cache first,
+# then one-shot public CDN fetch (no auth/cookies) only when Wi-Fi is on, cached permanently in $SYS/weread_covers/.
+weread_covers_sync() {
+    [ -d "$X/ctl" ] && [ -d "$SYS" ] || return 0
+    command -v sqlite3 >/dev/null 2>&1 || return 0
+    _wr_root="$SYS/data/data/com.tencent.weread.eink"
+    [ -d "$_wr_root/databases" ] || return 0
+
+    # Pick most recently modified WRReader DB across any user VID folder
+    _wr_db=
+    _wr_best=0
+    for _cand in "$_wr_root"/databases/[0-9]*/WRReader; do
+        [ -f "$_cand" ] || continue
+        _m1=$(stat -c %Y "$_cand" 2>/dev/null || echo 0)
+        _m2=0; [ -f "$_cand-wal" ] && _m2=$(stat -c %Y "$_cand-wal" 2>/dev/null || echo 0)
+        [ "${_m2:-0}" -gt "${_m1:-0}" ] 2>/dev/null && _m1=$_m2
+        if [ -z "$_wr_db" ] || [ "${_m1:-0}" -gt "${_wr_best:-0}" ] 2>/dev/null; then
+            _wr_db=$_cand; _wr_best=${_m1:-0}
+        fi
+    done
+    [ -n "$_wr_db" ] || return 0
+
+    mkdir "$W/wr.lock" 2>/dev/null || return 0
+
+    _sig=$(stat -c '%Y:%s' "$_wr_db" "$_wr_db-wal" 2>/dev/null | tr '\n' ';')
+    _wifi=$(wifi_state 2>/dev/null || echo 0)
+    if [ -s "$X/ctl/weread.books" ] && [ "$_sig" = "$(cat "$W/wr.sig" 2>/dev/null)" ]; then
+        if [ "$_wifi" != 1 ] || ! grep -q '|0$' "$X/ctl/weread.books" 2>/dev/null; then
+            rmdir "$W/wr.lock" 2>/dev/null || true
+            return 0
+        fi
+    fi
+
+    _wr_tmp="$W/wr_ro.$$"
+    rm -rf "$_wr_tmp" 2>/dev/null || true
+    mkdir -p "$_wr_tmp" "$X/covers" "$SYS/weread_covers" 2>/dev/null || { rmdir "$W/wr.lock" 2>/dev/null || true; return 0; }
+    chmod 755 "$X/covers" 2>/dev/null || true
+
+    cp -f "$_wr_db" "$_wr_tmp/WRReader" 2>/dev/null || { rm -rf "$_wr_tmp"; rmdir "$W/wr.lock" 2>/dev/null || true; return 0; }
+    [ -f "$_wr_db-wal" ] && cp -f "$_wr_db-wal" "$_wr_tmp/WRReader-wal" 2>/dev/null || true
+    [ -f "$_wr_db-shm" ] && cp -f "$_wr_db-shm" "$_wr_tmp/WRReader-shm" 2>/dev/null || true
+
+    _tab=$(printf '\t')
+    sqlite3 -separator "$_tab" "$_wr_tmp/WRReader" \
+        "SELECT b.bookId, b.title, b.cover FROM ShelfItem s JOIN Book b ON s.book = b.id WHERE s.readUpdateTime > 0 AND b.bookId != '' AND b.cover != '' ORDER BY s.readUpdateTime DESC, s.idx DESC LIMIT 10;" \
+        > "$_wr_tmp/rows.txt" 2>/dev/null || true
+    rm -f "$_wr_tmp/WRReader" "$_wr_tmp/WRReader-wal" "$_wr_tmp/WRReader-shm" 2>/dev/null || true
+
+    if [ ! -s "$_wr_tmp/rows.txt" ]; then
+        rm -rf "$_wr_tmp"; rmdir "$W/wr.lock" 2>/dev/null || true
+        return 0
+    fi
+
+    _out="$X/ctl/weread.books.tmp.$$"
+    : > "$_out"
+    _idx=0
+    _seen_ids=" "
+    while IFS="$_tab" read -r _bid _title _url; do
+        [ "$_idx" -ge 5 ] && break
+        _key=$(printf '%s' "$_bid" | tr -cd 'A-Za-z0-9_-')
+        [ -n "$_key" ] || continue
+        case "$_seen_ids" in *" $_key "*) continue ;; esac
+        _seen_ids="$_seen_ids$_key "
+
+        _ctitle=$(printf '%s' "$_title" | tr '\r\n|' '   ' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        _pf="$SYS/weread_covers/${_key}.img"
+
+        if [ ! -s "$_pf" ]; then
+            # Priority 1: WeRead local Glide DiskLruCache (0 network, exact SHA-256 of cover URL)
+            _h=$(printf '%s' "$_url" | sha256sum 2>/dev/null | awk '{print $1}')
+            if [ -n "$_h" ] && [ -s "$_wr_root/cache/dataImage/${_h}.0" ]; then
+                cp -f "$_wr_root/cache/dataImage/${_h}.0" "$_pf.tmp" 2>/dev/null || true
+                if _wr_img_ok "$_pf.tmp"; then
+                    mv -f "$_pf.tmp" "$_pf" 2>/dev/null || rm -f "$_pf.tmp"
+                else
+                    rm -f "$_pf.tmp" 2>/dev/null || true
+                fi
+            fi
+        fi
+
+        if [ ! -s "$_pf" ] && [ "$_wifi" = 1 ]; then
+            # Priority 2: One-shot public CDN cover fetch (zero auth/cookies/tokens)
+            case "$_url" in
+                https://*|http://*)
+                    case "$_url" in
+                        *[[:space:]\'\"\`\$\\]*) ;;
+                        *)
+                            if type ota_http_get >/dev/null 2>&1; then
+                                ota_http_get "$_url" "$_pf.tmp" 4 8 >/dev/null 2>&1 || true
+                            elif command -v curl >/dev/null 2>&1; then
+                                curl -4 -k -fsSL --connect-timeout 4 --max-time 8 -o "$_pf.tmp" "$_url" >/dev/null 2>&1 || true
+                            fi
+                            if _wr_img_ok "$_pf.tmp"; then
+                                mv -f "$_pf.tmp" "$_pf" 2>/dev/null || rm -f "$_pf.tmp"
+                            else
+                                rm -f "$_pf.tmp" 2>/dev/null || true
+                            fi ;;
+                    esac ;;
+            esac
+        fi
+
+        if [ -s "$_pf" ]; then
+            cp -f "$_pf" "$X/covers/${_idx}.img.tmp" 2>/dev/null \
+                && chmod 644 "$X/covers/${_idx}.img.tmp" 2>/dev/null \
+                && mv -f "$X/covers/${_idx}.img.tmp" "$X/covers/${_idx}.img" 2>/dev/null \
+                || rm -f "$X/covers/${_idx}.img.tmp" 2>/dev/null
+            printf '%s|%s|%s|1\n' "$_idx" "$_key" "$_ctitle" >> "$_out"
+            _idx=$((_idx + 1))
+        elif [ "$_idx" = 0 ]; then
+            # Always publish slot 0 title even if offline without cached cover yet (falls back to page preview)
+            rm -f "$X/covers/0.img" 2>/dev/null || true
+            printf '0|%s|%s|0\n' "$_key" "$_ctitle" >> "$_out"
+            _idx=1
+        fi
+    done < "$_wr_tmp/rows.txt"
+
+    # Remove stale cover slots beyond published count
+    _k=$_idx
+    while [ "$_k" -lt 5 ]; do
+        rm -f "$X/covers/${_k}.img" 2>/dev/null || true
+        _k=$((_k + 1))
+    done
+
+    chmod 644 "$_out" 2>/dev/null && mv -f "$_out" "$X/ctl/weread.books" 2>/dev/null || rm -f "$_out"
+    printf '%s\n' "$_sig" > "$W/wr.sig" 2>/dev/null || true
+
+    # Cap persistent cover cache at 30 most-recent books (< 2 MB)
+    _old=$(ls -t "$SYS/weread_covers"/*.img 2>/dev/null | sed -n '31,$p')
+    [ -n "$_old" ] && rm -f $_old 2>/dev/null || true
+
+    rm -rf "$_wr_tmp" 2>/dev/null || true
+    rmdir "$W/wr.lock" 2>/dev/null || true
+}
+
 storage_mount() {
     [ -f "$SYSTEM_IMG" ] || return 0
     if grep -q " $SYS " /proc/mounts; then

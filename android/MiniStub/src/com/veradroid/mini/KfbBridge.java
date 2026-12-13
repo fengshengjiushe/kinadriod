@@ -38,6 +38,8 @@ final class KfbBridge {
     private static final File STATUS_FILE = new File(CTL_DIR, "status");
     private static final File OTA_STATE_FILE = new File(CTL_DIR, "ota.state");
     private static final File OP_STATE_FILE = new File(CTL_DIR, "op.state");
+    private static final File WEREAD_BOOKS_FILE = new File(CTL_DIR, "weread.books");
+    private static final File COVERS_DIR = new File(KFB_DIR, "covers");
     private static final File CMD_FIFO = new File(CTL_DIR, "cmd");
 
     static final String PKG_WEREAD = "com.tencent.weread.eink";
@@ -70,6 +72,65 @@ final class KfbBridge {
     });
 
     private KfbBridge() {}
+
+    static final class WeReadBook {
+        int slot;
+        String bookId;
+        String title;
+        boolean hasCover;
+
+        WeReadBook(int slot, String bookId, String title, boolean hasCover) {
+            this.slot = slot;
+            this.bookId = bookId;
+            this.title = title;
+            this.hasCover = hasCover;
+        }
+    }
+
+    static List<WeReadBook> readWeReadBooks() {
+        List<WeReadBook> out = new ArrayList<WeReadBook>();
+        if (!WEREAD_BOOKS_FILE.isFile() || !WEREAD_BOOKS_FILE.canRead()) return out;
+        BufferedReader br = null;
+        try {
+            br = new BufferedReader(new InputStreamReader(new FileInputStream(WEREAD_BOOKS_FILE), StandardCharsets.UTF_8));
+            String line;
+            while ((line = br.readLine()) != null) {
+                line = line.trim();
+                if (line.isEmpty()) continue;
+                String[] parts = line.split("\\|", -1);
+                if (parts.length < 4) continue;
+                int slot = parseInt(parts[0], -1);
+                if (slot < 0 || slot >= 5) continue;
+                String bid = parts[1].trim();
+                String title = parts[2].trim();
+                boolean has = "1".equals(parts[3].trim());
+                out.add(new WeReadBook(slot, bid, title, has));
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (br != null) { try { br.close(); } catch (Throwable ignored) {} }
+        }
+        return out;
+    }
+
+    static File getWeReadCoverFile(int slot) {
+        if (slot < 0 || slot >= 5) return null;
+        File f = new File(COVERS_DIR, slot + ".img");
+        return (f.isFile() && f.canRead() && f.length() >= 512) ? f : null;
+    }
+
+    static String getWeReadBooksSig() {
+        if (!WEREAD_BOOKS_FILE.isFile()) return "";
+        StringBuilder sb = new StringBuilder();
+        sb.append(WEREAD_BOOKS_FILE.lastModified()).append(':').append(WEREAD_BOOKS_FILE.length());
+        for (int i = 0; i < 5; i++) {
+            File cf = new File(COVERS_DIR, i + ".img");
+            if (cf.isFile()) {
+                sb.append('|').append(i).append(':').append(cf.lastModified()).append(':').append(cf.length());
+            }
+        }
+        return sb.toString();
+    }
 
     static Map<String, String> readSettings() {
         return readKv(SETTINGS_FILE);

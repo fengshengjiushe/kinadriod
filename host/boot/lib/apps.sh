@@ -560,6 +560,7 @@ after_boot() {
     fi
     cpu_launch_boost 12
     status_write
+    ( weread_covers_sync ) </dev/null >/dev/null 2>&1 &
     # Start smart one-time background AOT optimizer
     ( aot_compile_bg ) </dev/null >>"$LOG" 2>&1 &
 }
@@ -836,11 +837,13 @@ cmd_listen() {
                   read_stats_stop 2>/dev/null || true
                   [ -d "$X" ] && printf 'com.veradroid.mini\n' > "$X/fg" 2>/dev/null || true
                   adb_sh_t 10 'am start -f 0x10200000 -n com.veradroid.mini/.KioskActivity' >/dev/null 2>&1
-                  status_write ) </dev/null >/dev/null 2>&1 3>&- & ;;
+                  status_write
+                  weread_covers_sync 2>/dev/null || true ) </dev/null >/dev/null 2>&1 3>&- & ;;
             onhome)
                 ( read_stats_stop 2>/dev/null || true
                   media_lists_publish
-                  status_write ) </dev/null >/dev/null 2>&1 3>&- & ;;
+                  status_write
+                  weread_covers_sync 2>/dev/null || true ) </dev/null >/dev/null 2>&1 3>&- & ;;
             prep)
                 case "$_arg" in ''|*[!A-Za-z0-9_.]*) ;; *)
                     [ -d "$X" ] && touch "$X/lasttouch" 2>/dev/null || true

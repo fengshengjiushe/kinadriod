@@ -47,7 +47,7 @@ settings_defaults() {
     KFB_MODE=1
     KFB_SETTLE=25
     KFB_HOLD=0
-    KFB_SMOOTH=2
+    KFB_SMOOTH=1
     KFB_ANIM_MODE=0
     KFB_ANIM_DIR=2
     KFB_ANIM_STEPS=12
@@ -211,20 +211,26 @@ single_app_active() {
 smooth_apply() {
     case "$(uname -r 2>/dev/null)" in
         4.9.*|5.*|6.*)
-            # Mainline pw6/k49/Colorsoft smooth presets: PACE + CLEAN + REAGL + SCROLLDU + GCN
+            # Mainline pw6/k49/Colorsoft smooth presets:
+            # 1 (极速): single-pass crisp REAGL/GL16 on page turns (NO pale DU -> forced flash double-pass!),
+            #           12ms ultra-low settle, fast A2/DU ONLY while scrolling, stretched GCN=24 anti-ghosting.
+            # 2 (清晰): balanced 40ms settle + 240ms clean + GCN=18.
             case "$KFB_SMOOTH" in
-                1) KFB_PACE=1; KFB_HOLD=0;  KFB_CLEAN=260; KFB_REAGL_MIN=75; KFB_MODE=2; KFB_SETTLE=15; KFB_SCROLLWFM=0; KFB_SCROLLDU=0;   KFB_SCROLLDELAY=260; KFB_IMG=0;  [ "${KFB_GCN:-0}" = 0 ] && [ "${KFB_FLASH:-8}" != 0 ] && KFB_GCN=15 ;;
+                1) KFB_PACE=1; KFB_HOLD=0;  KFB_CLEAN=0;   KFB_REAGL_MIN=10; KFB_MODE=0; KFB_SETTLE=12; KFB_SCROLLWFM=1; KFB_SCROLLDU=160; KFB_SCROLLDELAY=200; KFB_IMG=0;  [ "${KFB_GCN:-0}" = 0 ] && [ "${KFB_FLASH:-8}" != 0 ] && KFB_GCN=24 ;;
                 2) KFB_PACE=1; KFB_HOLD=0;  KFB_CLEAN=240; KFB_REAGL_MIN=22; KFB_MODE=0; KFB_SETTLE=40; KFB_SCROLLWFM=0; KFB_SCROLLDU=240; KFB_SCROLLDELAY=240; KFB_IMG=0;  [ "${KFB_GCN:-0}" = 0 ] && [ "${KFB_FLASH:-8}" != 0 ] && KFB_GCN=18 ;;
                 3) KFB_PACE=0; KFB_HOLD=35; KFB_CLEAN=0;   KFB_REAGL_MIN=20; KFB_MODE=1; KFB_SETTLE=50; KFB_SCROLLWFM=0; KFB_SCROLLDU=0;   KFB_SCROLLDELAY=240; KFB_IMG=25 ;;
-                4) KFB_PACE=1; KFB_HOLD=0;  KFB_CLEAN=300; KFB_REAGL_MIN=85; KFB_MODE=2; KFB_SETTLE=15; KFB_SCROLLWFM=1; KFB_SCROLLDU=0;   KFB_SCROLLDELAY=260; KFB_IMG=0;  [ "${KFB_GCN:-0}" = 0 ] && [ "${KFB_FLASH:-8}" != 0 ] && KFB_GCN=15 ;;
+                4) KFB_PACE=1; KFB_HOLD=0;  KFB_CLEAN=0;   KFB_REAGL_MIN=15; KFB_MODE=0; KFB_SETTLE=10; KFB_SCROLLWFM=1; KFB_SCROLLDU=120; KFB_SCROLLDELAY=180; KFB_IMG=0;  [ "${KFB_GCN:-0}" = 0 ] && [ "${KFB_FLASH:-8}" != 0 ] && KFB_GCN=28 ;;
                 *) KFB_SMOOTH=0 ;;
             esac ;;
         *)
+            # Legacy 3.x/4.1 (KV/KPW2/KPW3/KT2/KOA1):
+            # 1 (极速): single-pass crisp GL16 (MODE=1, zero pale DU -> delayed flash), 8ms settle,
+            #           fast A2 ONLY while scrolling (SCROLLWFM=1), relaxed FLASH=20.
             case "$KFB_SMOOTH" in
-                1) KFB_MODE=2; KFB_HOLD=0;  KFB_SETTLE=10; KFB_SCROLLWFM=1 ;;
+                1) KFB_MODE=1; KFB_HOLD=0;  KFB_SETTLE=8;  KFB_SCROLLWFM=1; KFB_SCROLLDELAY=220; KFB_FLASH=20 ;;
                 2) KFB_MODE=1; KFB_HOLD=0;  KFB_SETTLE=25; KFB_SCROLLWFM=0 ;;
                 3) KFB_MODE=1; KFB_HOLD=0;  KFB_SETTLE=30; KFB_SCROLLWFM=0 ;;
-                4) KFB_MODE=2; KFB_HOLD=0;  KFB_SETTLE=15; KFB_SCROLLWFM=1 ;;
+                4) KFB_MODE=1; KFB_HOLD=0;  KFB_SETTLE=10; KFB_SCROLLWFM=1; KFB_SCROLLDELAY=200; KFB_FLASH=24 ;;
                 *) KFB_SMOOTH=0 ;;
             esac ;;
     esac

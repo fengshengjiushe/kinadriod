@@ -64,7 +64,7 @@ final class QuickPanelOverlay {
     private static boolean isColorPanel = false;
     private static boolean colorOn = true;
     private static boolean aotRunning = false;
-    private static int smoothMode = 2;
+    private static int smoothMode = 1;
     private static int animMode = 0;
     private static String systemFont = "";
     private static String saverMode = "rotate";
@@ -446,7 +446,7 @@ final class QuickPanelOverlay {
         String model = st.get("model");
         isColorPanel = "cs".equals(model) || "ksc".equals(model);
         colorOn = !"0".equals(set.get("KFB_COLOR"));
-        smoothMode = parseInt(set.get("KFB_SMOOTH"), 2);
+        smoothMode = parseInt(set.get("KFB_SMOOTH"), 1);
         animMode = Math.max(0, Math.min(5, parseInt(set.get("KFB_ANIM_MODE"), 0)));
         lightMax = Math.max(1, parseInt(st.get("lightmax"), 24));
         lightLevel = Math.max(0, Math.min(lightMax, parseInt(st.get("light"), 0)));

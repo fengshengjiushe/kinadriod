@@ -28,7 +28,7 @@ import java.util.Map;
 public class MiniPanelActivity extends Activity {
     private int lightLevel = 0;
     private int lightMax = 24;
-    private int smoothMode = 2;
+    private int smoothMode = 1;
     private boolean wifiOn = false;
     private boolean hasBt = false;
     private boolean btOn = false;
@@ -281,7 +281,7 @@ public class MiniPanelActivity extends Activity {
         invertOn = "1".equals(set.get("KFB_INVERT"));
         hudOn = !"0".equals(set.get("HUD_CORNER"));
         userApps = KfbBridge.getInstalledUserApps(this);
-        smoothMode = parseInt(set.get("KFB_SMOOTH"), 2);
+        smoothMode = parseInt(set.get("KFB_SMOOTH"), 1);
         lightMax = Math.max(1, parseInt(st.get("lightmax"), 24));
         lightLevel = Math.max(0, Math.min(lightMax, parseInt(st.get("light"), 0)));
         wifiOn = "1".equals(st.get("wifi"));

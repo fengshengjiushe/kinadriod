@@ -23,6 +23,7 @@ import android.os.Looper;
 import android.os.UserManager;
 import android.text.SpannableString;
 import android.text.Spanned;
+import android.text.TextUtils;
 import android.text.style.RelativeSizeSpan;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
@@ -107,6 +108,9 @@ public class KioskActivity extends Activity {
     private Bitmap loadedPreviewBmp = null;
     private Bitmap[] sideBookBmps = new Bitmap[4];
     private boolean sideBooksLoaded = false;
+    private String loadedWeReadSig = "";
+    private Bitmap[] weReadCoverBmps = new Bitmap[5];
+    private String weReadCurrentTitle = "";
 
     private String homeTitle = "kinadriod";
     private String customMotto = "";
@@ -154,6 +158,16 @@ public class KioskActivity extends Activity {
                 if (!isFinishing()) refreshAll(false);
             }
         }, 320L);
+        mHandler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!isFinishing()) refreshAll(false);
+            }
+        }, 1800L);
+        mHandler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!isFinishing() && weReadCoverBmps[0] == null) refreshAll(false);
+            }
+        }, 4500L);
     }
 
     @Override
@@ -478,8 +492,9 @@ public class KioskActivity extends Activity {
         int bgAlphaPct = KfbBridge.getHomeBgAlpha(set);
         updateWallpaper(bgName, bgAlphaPct);
 
-        // Update cached preview bitmap if file changed
+        // Update cached preview bitmap & real WeRead book covers if changed
         refreshPreviewBitmap();
+        refreshWeReadCovers();
         if (!sideBooksLoaded) {
             loadSideBookWallpapers(bgName);
         }
@@ -502,7 +517,7 @@ public class KioskActivity extends Activity {
 
         String layoutSig = bgName + "|" + cardRadius + "|" + cardBorder + "|" + cardAlpha + "|"
                 + KfbBridge.encodeHomeCards(cards) + "|" + lastReadPkg + "|" + customMotto + "|"
-                + apps.size() + "|" + loadedPreviewMtime + "|" + lastBusyState;
+                + apps.size() + "|" + loadedPreviewMtime + "|" + loadedWeReadSig + "|" + lastBusyState;
         String statsSig = todayS + "|" + weekS + "|" + totalS;
 
         if (forceRebuild || !layoutSig.equals(lastLayoutSig) || !statsSig.equals(lastStatsSig)) {
@@ -570,6 +585,34 @@ public class KioskActivity extends Activity {
         }
     }
 
+    private void refreshWeReadCovers() {
+        String sig = KfbBridge.getWeReadBooksSig();
+        if (sig.equals(loadedWeReadSig)) return;
+        loadedWeReadSig = sig;
+        for (int i = 0; i < weReadCoverBmps.length; i++) {
+            if (weReadCoverBmps[i] != null) {
+                weReadCoverBmps[i].recycle();
+                weReadCoverBmps[i] = null;
+            }
+        }
+        weReadCurrentTitle = "";
+        List<KfbBridge.WeReadBook> books = KfbBridge.readWeReadBooks();
+        for (int i = 0; i < books.size(); i++) {
+            KfbBridge.WeReadBook b = books.get(i);
+            if (b.slot == 0 && b.title != null && !b.title.isEmpty()) {
+                weReadCurrentTitle = b.title;
+            }
+            if (b.hasCover && b.slot >= 0 && b.slot < weReadCoverBmps.length) {
+                File cf = KfbBridge.getWeReadCoverFile(b.slot);
+                if (cf != null) {
+                    int reqW = (b.slot == 0) ? 240 : 160;
+                    int reqH = (b.slot == 0) ? 320 : 214;
+                    weReadCoverBmps[b.slot] = KfbBridge.decodeSampledBitmap(cf, reqW, reqH);
+                }
+            }
+        }
+    }
+
     private void loadSideBookWallpapers(String excludeBg) {
         for (int i = 0; i < sideBookBmps.length; i++) {
             if (sideBookBmps[i] != null) {
@@ -602,6 +645,9 @@ public class KioskActivity extends Activity {
         if (loadedPreviewBmp != null) { loadedPreviewBmp.recycle(); loadedPreviewBmp = null; }
         for (int i = 0; i < sideBookBmps.length; i++) {
             if (sideBookBmps[i] != null) { sideBookBmps[i].recycle(); sideBookBmps[i] = null; }
+        }
+        for (int i = 0; i < weReadCoverBmps.length; i++) {
+            if (weReadCoverBmps[i] != null) { weReadCoverBmps[i].recycle(); weReadCoverBmps[i] = null; }
         }
     }
 
@@ -746,20 +792,39 @@ public class KioskActivity extends Activity {
         card.setPadding(FlatUi.dp(this, 12), FlatUi.dp(this, 12), FlatUi.dp(this, 12), FlatUi.dp(this, 10));
         applyCardBg(card, solid, radiusDp, border, alphaPct);
 
-        CoverFlowBookView cf = new CoverFlowBookView(this, loadedPreviewBmp, sideBookBmps);
+        // Map chronological WeRead book covers to 5-book CoverFlow (falls back to page preview + wallpapers):
+        // Center = #0 (currently reading), Mid-Left = #1 (previous book), Mid-Right = #2, Far-Left = #3, Far-Right = #4
+        Bitmap centerCover = (weReadCoverBmps[0] != null) ? weReadCoverBmps[0] : loadedPreviewBmp;
+        Bitmap[] slotSides = new Bitmap[] {
+            weReadCoverBmps[3] != null ? weReadCoverBmps[3] : sideBookBmps[0],
+            weReadCoverBmps[4] != null ? weReadCoverBmps[4] : sideBookBmps[1],
+            weReadCoverBmps[1] != null ? weReadCoverBmps[1] : sideBookBmps[2],
+            weReadCoverBmps[2] != null ? weReadCoverBmps[2] : sideBookBmps[3]
+        };
+        CoverFlowBookView cf = new CoverFlowBookView(this, centerCover, slotSides);
         card.addView(cf, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         String appName = (lastReadPkg != null && !lastReadPkg.isEmpty())
                 ? KfbBridge.getAppLabel(this, lastReadPkg) : "尚未安装应用";
+        String displayTitle;
+        if (weReadCurrentTitle != null && !weReadCurrentTitle.isEmpty()
+                && (KfbBridge.PKG_WEREAD.equals(lastReadPkg) || lastReadPkg == null || lastReadPkg.isEmpty())) {
+            displayTitle = "《" + weReadCurrentTitle + "》";
+        } else if (lastReadPkg != null && !lastReadPkg.isEmpty()) {
+            displayTitle = appName + " · 继续阅读";
+        } else {
+            displayTitle = "点右上角「应用」或放入 APK";
+        }
         TextView tvTitle = new TextView(this);
-        tvTitle.setText(lastReadPkg != null && !lastReadPkg.isEmpty() ? (appName + " · 继续阅读") : "点右上角「应用」或放入 APK");
+        tvTitle.setText(displayTitle);
         tvTitle.setTextColor(Color.rgb(17, 17, 17));
         setUiTextSize(tvTitle, 14.5f);
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
         tvTitle.getPaint().setFakeBoldText(true);
         tvTitle.setGravity(Gravity.CENTER);
         tvTitle.setSingleLine(true);
+        tvTitle.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         tlp.topMargin = FlatUi.dp(this, 8);
@@ -809,7 +874,8 @@ public class KioskActivity extends Activity {
         lHdr.addView(lTag);
         left.addView(lHdr);
 
-        SingleBookThumbView thumb = new SingleBookThumbView(this, loadedPreviewBmp);
+        Bitmap thumbBmp = (weReadCoverBmps[0] != null) ? weReadCoverBmps[0] : loadedPreviewBmp;
+        SingleBookThumbView thumb = new SingleBookThumbView(this, thumbBmp);
         LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f);
         thLp.topMargin = FlatUi.dp(this, 6);
@@ -1187,7 +1253,7 @@ public class KioskActivity extends Activity {
         private final Bitmap centerBmp;
         private final Bitmap[] sideBmps;
         private final Paint pFill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint pBorder = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pBorder = new Paint();
         private final Paint pBmp = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final Paint pText = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float dp1;
@@ -1199,7 +1265,8 @@ public class KioskActivity extends Activity {
             this.dp1 = Math.max(1f, FlatUi.dp(ctx, 1));
             pFill.setStyle(Paint.Style.FILL);
             pBorder.setStyle(Paint.Style.STROKE);
-            pBorder.setStrokeWidth(dp1);
+            pBorder.setAntiAlias(false);
+            pBorder.setStrokeWidth(1.0f);
             pText.setColor(Color.rgb(34, 34, 34));
             pText.setTextSize(TypedValue.applyDimension(
                     TypedValue.COMPLEX_UNIT_SP, 9, ctx.getResources().getDisplayMetrics()));
@@ -1249,7 +1316,11 @@ public class KioskActivity extends Activity {
 
         private void drawBookSlot(Canvas c, float cx, float cy, float bw, float bh,
                                   Bitmap bmp, int sketchKind, int borderColor) {
-            RectF dst = new RectF(cx - bw / 2f, cy - bh / 2f, cx + bw / 2f, cy + bh / 2f);
+            float l = Math.round(cx - bw / 2f);
+            float t = Math.round(cy - bh / 2f);
+            float r = Math.round(cx + bw / 2f);
+            float b = Math.round(cy + bh / 2f);
+            RectF dst = new RectF(l, t, r, b);
             pFill.setColor(Color.rgb(250, 250, 247));
             c.drawRect(dst, pFill);
 
@@ -1262,14 +1333,14 @@ public class KioskActivity extends Activity {
             }
 
             pBorder.setColor(borderColor);
-            c.drawRect(dst, pBorder);
+            c.drawRect(l + 0.5f, t + 0.5f, r - 0.5f, b - 0.5f, pBorder);
         }
     }
 
     private static final class SingleBookThumbView extends View {
         private final Bitmap bmp;
         private final Paint pFill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint pBorder = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pBorder = new Paint();
         private final Paint pBmp = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final Paint pText = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float dp1;
@@ -1280,7 +1351,8 @@ public class KioskActivity extends Activity {
             this.dp1 = Math.max(1f, FlatUi.dp(ctx, 1));
             pFill.setStyle(Paint.Style.FILL);
             pBorder.setStyle(Paint.Style.STROKE);
-            pBorder.setStrokeWidth(dp1);
+            pBorder.setAntiAlias(false);
+            pBorder.setStrokeWidth(1.0f);
             pBorder.setColor(Color.rgb(17, 17, 17));
             pText.setColor(Color.rgb(34, 34, 34));
             pText.setTextSize(TypedValue.applyDimension(
